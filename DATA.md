@@ -603,6 +603,7 @@ percentiles. The columns marked (NaN < 10) are NaN when |*U*| < 10.
 Burns are detected from February 2016 only: `burnt_1y` and `burnt_5y` are
 0 before, and `burnt_5y` covers less than 5 years until early 2021.
 
+How each column is computed, step by step: [METHODS.md](METHODS.md).
 Sources, licenses and build details: the docstrings of `pipeline/build_*.py`.
 
 
