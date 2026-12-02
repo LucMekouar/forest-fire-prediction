@@ -7,10 +7,10 @@
 - ``population_maps.png``: population density and scattered housing per
   cell (INSEE 1 km grid), and the yearly fire days of a cell against its
   population density;
-- ``landcover_maps.png``: share of each cell in the main Corine Land Cover
-  groups (build_landcover.py);
-- ``forest_maps.png``: share of each cell in each BD Forêt forest type and
-  dominant species (build_forest.py).
+- ``landcover_maps.png``: area (km²) of each cell in the main Corine Land
+  Cover groups (build_landcover.py);
+- ``forest_maps.png``: area (km²) of each cell in each BD Forêt forest type
+  and dominant species (build_forest.py).
 
     python pipeline/plot_map.py
 
@@ -181,8 +181,8 @@ def population_maps(grid):
         ("pop_density", "Population density",
          "inhabitants per km² (log scale)", "Purples",
          LogNorm(1, np.nanpercentile(pop["pop_density"], 99.5))),
-        ("sparse_share", "Scattered housing",
-         "share of the cell's 1 km squares with 1-50 inhabitants", "Greens",
+        ("sparse_km2", "Scattered housing",
+         "km² of 1 km squares with 1-50 inhabitants", "Greens",
          None),
     ]
     for ax, (col, title, unit, cmap, norm) in zip(axes, maps):
@@ -272,14 +272,15 @@ FOREST = [
 ]
 
 
-def share_maps(grid, table, specs, title, out):
-    """2 x 5 maps of static shares of the cell, each on its own scale."""
+def area_maps(grid, table, specs, title, out):
+    """2 x 5 maps of static areas (km²) of the cell, each on its own
+    scale."""
     df = grid[["cell_id"]].merge(table, on="cell_id", how="left")
     cells = cell_squares(grid)
     fig, axes = plt.subplots(2, 5, figsize=(22, 10.5), dpi=150,
                              gridspec_kw={"wspace": .03, "hspace": .1})
     for ax, (col, name, cmap) in zip(axes.flat, specs):
-        v = df[col].to_numpy() * 100.
+        v = df[col].to_numpy()
         # Clip the top so a few cells don't flatten the rest.
         hi = np.nanpercentile(v, 99) or np.nanmax(v) or 1.
         poly = PolyCollection(cells, array=v, cmap=ramp(cmap), clim=(0, hi),
@@ -287,30 +288,30 @@ def share_maps(grid, table, specs, title, out):
         ax.add_collection(poly)
         frame(ax, cells)
         ax.set_title(name, color=INK, fontsize=11, loc="left")
-        ax.text(0, .985, f"France mean {np.nanmean(v):.1f} %",
+        ax.text(0, .985, f"mean {np.nanmean(v):.1f} km² per cell",
                 transform=ax.transAxes, color="#6b6a64", fontsize=9,
                 va="top")
         cb = fig.colorbar(poly, ax=ax, orientation="horizontal",
                           extend="max", shrink=.75, pad=.02, aspect=30)
-        style_colorbar(cb, "% of the cell")
+        style_colorbar(cb, "km² in the cell")
     fig.suptitle(title, color=INK, fontsize=13, x=.02, ha="left")
     fig.savefig(out, bbox_inches="tight", facecolor="white")
     print(f"{len(specs)} maps -> {out}")
 
 
 def landcover_maps(grid):
-    share_maps(grid, pd.read_parquet(INTERIM / "landcover_cell.parquet"),
-               LANDCOVER, f"Land cover per {CELL_SIZE // 1000} km cell "
-               "(Corine Land Cover 2018): grey artificial or bare, orange "
-               "farmland, green natural vegetation",
-               PROCESSED / "landcover_maps.png")
+    area_maps(grid, pd.read_parquet(INTERIM / "landcover_cell.parquet"),
+              LANDCOVER, f"Land cover per {CELL_SIZE // 1000} km cell "
+              "(Corine Land Cover 2018): grey artificial or bare, orange "
+              "farmland, green natural vegetation",
+              PROCESSED / "landcover_maps.png")
 
 
 def forest_maps(grid):
-    share_maps(grid, pd.read_parquet(INTERIM / "forest_cell.parquet"),
-               FOREST, f"Forest type per {CELL_SIZE // 1000} km cell (IGN "
-               "BD Forêt v2): green composition and canopy, purple fire-prone "
-               "dominant species", PROCESSED / "forest_maps.png")
+    area_maps(grid, pd.read_parquet(INTERIM / "forest_cell.parquet"),
+              FOREST, f"Forest type per {CELL_SIZE // 1000} km cell (IGN "
+              "BD Forêt v2): green composition and canopy, purple fire-prone "
+              "dominant species", PROCESSED / "forest_maps.png")
 
 
 def main():

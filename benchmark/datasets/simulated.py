@@ -21,10 +21,11 @@ VEGETATION = ["ndvi_pct", "ndvi_pct_p10", "ndvi_extreme", "nbr_pct",
               "burnt_5y", "vi_valid_share", "vi_prev_share"]
 # Static per-cell features (constant over days).
 ROADS = ["road_km", "motorway_km", "road_traffic", "road_dist"]
-POPULATION = ["pop_density", "inhabited_share", "sparse_share"]
-LANDCOVER = ["land_share", "lc_urban", "lc_crops", "lc_vine_orchard",
-             "lc_pasture", "lc_agri_natural", "lc_forest", "lc_grassland",
-             "lc_shrub", "lc_maquis", "lc_sparse", "lc_water"]
+POPULATION = ["population", "pop_density", "inhabited_km2", "sparse_km2"]
+# Land areas (km2 of French land in the cell, at most 625).
+LANDCOVER = ["lc_urban", "lc_crops", "lc_vine_orchard", "lc_pasture",
+             "lc_agri_natural", "lc_forest", "lc_grassland", "lc_shrub",
+             "lc_maquis", "lc_sparse", "lc_wetland", "lc_water"]
 FOREST = ["forest_broadleaf", "forest_conifer", "forest_mixed",
           "forest_open", "heath", "sp_pine_maritime", "sp_pine_aleppo",
           "sp_pine_scots", "sp_pine_black", "sp_pine_mountain",
@@ -38,7 +39,7 @@ FUEL_CLASSES = ["fuel_broadleaf_decid", "fuel_broadleaf_med",
                 "fuel_fir_spruce_douglas", "fuel_larch",
                 "fuel_conifer_mixed", "fuel_mixed", "fuel_open_forest",
                 "fuel_heath_med", "fuel_heath_other", "fuel_grass"]
-SHARES = LANDCOVER + FOREST + FUEL_CLASSES
+AREAS = LANDCOVER + FOREST + FUEL_CLASSES
 # Calendar features: shares in [0, 1], then 0/1 flags.
 CALENDAR_SHARES = ["holiday_pop_share"]
 CALENDAR_FLAGS = ["holiday_zone_a", "holiday_zone_b", "holiday_zone_c",
@@ -80,9 +81,14 @@ class Dataset(BaseDataset):
         pop = rng.uniform(size=(self.n_cells, len(POPULATION)))
         for j, col in enumerate(POPULATION):
             df[col] = pop[df["cell_id"], j]
-        shares = rng.dirichlet(np.ones(len(SHARES)), self.n_cells)
-        for j, col in enumerate(SHARES):
-            df[col] = shares[df["cell_id"], j]
+        area = rng.uniform(25, 625, self.n_cells)
+        df["area_km2"] = area[df["cell_id"]]
+        df["burnable_km2"] = (area * rng.uniform(.5, 1, self.n_cells))[
+            df["cell_id"]]
+        areas = rng.dirichlet(np.ones(len(AREAS)), self.n_cells) * area[
+            :, None]
+        for j, col in enumerate(AREAS):
+            df[col] = areas[df["cell_id"], j]
         fuel_px = rng.integers(0, 3000, self.n_cells)
         df["fuel_px"] = fuel_px[df["cell_id"]].astype("int32")
         df["fuel_pure_share"] = rng.uniform(size=self.n_cells)[df["cell_id"]]
@@ -109,7 +115,8 @@ class Dataset(BaseDataset):
             "area_m2": (n_fires * rng.lognormal(7, 2, n)).astype("float32"),
         }, index=df.index)
         df = df.astype({c: "float32" for c in WEATHER + VEGETATION + ROADS
-                        + POPULATION + SHARES + CALENDAR_SHARES
+                        + POPULATION + AREAS + CALENDAR_SHARES
+                        + ["area_km2", "burnable_km2"]
                         + ["fuel_pure_share", "x", "y", "lon", "lat"]})
 
         year = df["date"].dt.year

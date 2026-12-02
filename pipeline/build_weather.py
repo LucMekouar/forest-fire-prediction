@@ -1,6 +1,9 @@
 """Météo-France SIM2 (SAFRAN-ISBA, daily, 8 km) -> weather per (cell, day).
 
-Each 25 km cell gets the mean of the SIM2 points it contains. Source:
+Each 25 km cell gets the mean of the SIM2 points weighted by the French
+land area of the cell nearest to each (``sim2_weights.parquet``, see
+build_grid.py): the weather of the cell's French land, foreign points
+counting only for the French land nearest to them. Source:
 "Données changement climatique - SIM quotidienne", Météo-France, Licence
 Ouverte (https://www.data.gouv.fr/fr/datasets/
 donnees-changement-climatique-sim-quotidienne/).
@@ -33,14 +36,19 @@ VARIABLES = {
 
 
 def main():
-    pts = pd.read_parquet(INTERIM / "sim2_points.parquet")
+    weights = pd.read_parquet(INTERIM / "sim2_weights.parquet")
     parts = []
     for year in range(WARMUP_YEAR, LAST_YEAR + 1):
         df = pd.read_csv(sim2_file(year), sep=";",
                          usecols=["LAMBX", "LAMBY", "DATE", *VARIABLES])
-        df = df.merge(pts, on=["LAMBX", "LAMBY"], how="inner")
-        day = (df.drop(columns=["LAMBX", "LAMBY"])
-               .groupby(["cell_id", "DATE"]).mean().reset_index())
+        if df[list(VARIABLES)].isna().any().any():
+            raise SystemExit(f"{year}: missing SIM2 values")
+        df = df.merge(weights, on=["LAMBX", "LAMBY"], how="inner")
+        num = df[list(VARIABLES)].mul(df["weight"], axis=0)
+        num[["cell_id", "DATE"]] = df[["cell_id", "DATE"]]
+        g = num.groupby(["cell_id", "DATE"])
+        day = g.sum().div(df.groupby(["cell_id", "DATE"])["weight"].sum(),
+                          axis=0).reset_index()
         day["date"] = pd.to_datetime(day.pop("DATE").astype(str),
                                      format="%Y%m%d")
         parts.append(day.rename(columns=VARIABLES).astype(

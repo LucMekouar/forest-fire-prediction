@@ -1,9 +1,13 @@
 # Data dictionary
 
-**One row = one (25 km cell, day)** over metropolitan France (977 cells,
-Corsica included), 2015-2025. Built by `pipeline/` into
+**One row = one (25 km cell, day)** over metropolitan France (949 cells,
+Corsica included), 2015-2025. A cell is the **French land** of a 25 km
+square: fires are only recorded in France, so no column reads foreign land
+or the sea, and the land columns are areas in km², not shares of the
+square (fire risk adds up over the land of a cell; see
+[Cells](#cells)). Built by `pipeline/` into
 `data/processed/firegrid.parquet`, then split by `benchmark/datasets/real.py`.
-Download: [GitHub release data-v1](https://github.com/charleliec/forest-fire-prediction/releases/tag/data-v1)
+Download: [GitHub release data-v2](https://github.com/charleliec/forest-fire-prediction/releases/tag/data-v2)
 (setup steps in [CONTRIBUTING.md](CONTRIBUTING.md#2-data)).
 
 | Split | Years | Label | File |
@@ -45,24 +49,26 @@ under local CV).
 | `road_km` | Length of national roads and motorways in the cell (km) |
 | `motorway_km` | Of which motorways (km) |
 | `road_traffic` | Traffic on them, thousands of vehicle-km per day |
-| `road_dist` | Distance from the cell centre to the nearest national road or motorway (km) |
+| `road_dist` | Mean distance from the cell's French land to the nearest national road or motorway (km) |
 
 ### Population (static, INSEE 1 km grid, 2019)
 
 | Column | Description |
 |---|---|
-| `pop_density` | Inhabitants per km² of the cell (sea included, so coastal cells read low) |
-| `inhabited_share` | Share of the cell's 1 km squares with ≥ 1 inhabitant |
-| `sparse_share` | Share of the cell's 1 km squares with 1-50 inhabitants (scattered housing, a proxy of the wildland-urban interface) |
+| `population` | Inhabitants of the cell |
+| `pop_density` | Inhabitants per km² of the cell's French land (`area_km2`) |
+| `inhabited_km2` | Number of the cell's 1 km squares with ≥ 1 inhabitant (km²) |
+| `sparse_km2` | Number of the cell's 1 km squares with 1-50 inhabitants (km²): scattered housing, a proxy of the wildland-urban interface |
 
 ### Land cover (static, Corine Land Cover 2018)
 
-Shares of the whole cell (625 km²). The Corine classes of each group:
-[Land cover groups](#land-cover-groups).
+Areas in km² of French land (Corine covers France only). The Corine
+classes of each group: [Land cover groups](#land-cover-groups).
 
 | Column | Description |
 |---|---|
-| `land_share` | Share of the cell inland, in France: everything but the sea and foreign countries, lakes and rivers included (< 1 on coasts and borders) |
+| `area_km2` | French land of the cell: everything but water bodies (rivers, lakes, lagoons, estuaries, sea) and foreign land; 625 for a square fully in France, less on coasts and borders |
+| `burnable_km2` | Of which land that can burn: farmland, forest, grassland, heath, shrub, maquis, sparse vegetation, burnt areas, marshes and peat bogs; not urban areas, beaches, bare rock, glaciers, salines, tidal flats |
 | `lc_urban` | Artificial surfaces: urban, industrial, roads, mines, green urban areas |
 | `lc_crops` | Arable land and annual crops |
 | `lc_vine_orchard` | Vineyards, orchards, olive groves |
@@ -73,12 +79,12 @@ Shares of the whole cell (625 km²). The Corine classes of each group:
 | `lc_shrub` | Moors, heathland, transitional woodland-shrub |
 | `lc_maquis` | Sclerophyllous vegetation (maquis, garrigue) |
 | `lc_sparse` | Beaches, rocks, sparse vegetation, burnt areas, glaciers |
-| `lc_water` | Wetlands, inland and coastal water |
+| `lc_wetland` | Inland and coastal wetlands (marshes, peat bogs, salt marshes, salines, tidal flats) |
+| `lc_water` | Inland water bodies: rivers, lakes, lagoons, estuaries (not part of `area_km2`) |
 
 ### Forest types (static, BD Forêt v2)
 
-Shares of the whole cell (625 km²) covered by BD Forêt polygons of that
-type: [BD Forêt](#bd-forêt).
+Areas (km²) of the cell covered by BD Forêt polygons of that type: [BD Forêt](#bd-forêt).
 
 | Column | Description |
 |---|---|
@@ -90,7 +96,7 @@ type: [BD Forêt](#bd-forêt).
 
 ### Dominant species (static, BD Forêt v2)
 
-Shares of the whole cell covered by BD Forêt polygons of that dominant
+Areas (km²) of the cell covered by BD Forêt polygons of that dominant
 species (a polygon with no species recorded counts in none). The most
 fire-prone are the Mediterranean and Atlantic pines and the evergreen oaks.
 
@@ -120,8 +126,8 @@ fire-prone are the Mediterranean and Atlantic pines and the evergreen oaks.
 
 The 14 vegetation classes on which the vegetation features are computed
 (same phenology within a class): an alternative to the forest types and
-species above. Shares of the whole cell (625 km²) covered by BD Forêt
-polygons of that class: [Fuel classes](#fuel-classes).
+species above. Areas (km²) of the cell covered by BD Forêt polygons of
+that class: [Fuel classes](#fuel-classes).
 
 | Column | Description |
 |---|---|
@@ -162,7 +168,13 @@ for every cell on a given day.
 | `bridge_day` | 1 on a working day between two days off ("pont", e.g. the Friday after Ascension) |
 | `long_weekend` | 1 on a day of a run of 3 or more days off (weekends, public holidays, bridge days) |
 
-### Weather of the day (Météo-France SIM2, averaged over the cell)
+### Weather of the day (Météo-France SIM2, averaged over the cell's French land)
+
+SIM2 gives the daily weather on an 8 km grid, which also covers land
+beyond the borders. Each point of the cell's French land takes the nearest
+SIM2 point; the cell gets the mean of the SIM2 points weighted by the land
+area nearest to each, so a foreign SIM2 point only counts for the French
+land next to it.
 
 | Column | Description |
 |---|---|
@@ -238,13 +250,32 @@ fire, not known beforehand: **never features**.
 
 ## Details
 
+### Cells
+
+The grid is the 25 km squares of the Lambert-93 projection (EPSG:2154).
+A square is a cell when it holds at least one SIM2 point, at least
+50 km² of burnable French land (`burnable_km2`) and at least one French
+commune centroid (a fire is located at its commune centroid, so a square
+without any could never have a fire). This drops 28 slivers of France on
+the borders and the coast (1,002 km² of burnable land, 0.2 % of France).
+`x`, `y`, `lon`, `lat` are the centre of the square, which may be abroad or
+at sea.
+
+Every column reads French land only: the land columns are areas of French
+land, `pop_density` and `road_dist` refer to it, and the weather is that
+of the French land (see the weather section). The land columns are areas,
+not shares, so that a model can add up the risk of each kind of land:
+a cell with half its square at sea has half the land, and about half the
+fires, of a full one with the same land cover.
+
 ### Fire label
 
 From the BDIFF, the French forest-fire database: every wildfire alert of
 10 m² or more. A fire
 is located at the centroid of its commune (the BDIFF gives no coordinates)
-and goes to the cell holding that centroid, so a cell without any commune
-centroid can never have a fire; such cells are not in the grid.
+and goes to the cell holding that centroid. Fires whose centroid falls
+outside the grid (dropped slivers, small islands) are left out: 219 of
+27,600 (0.8 %).
 
 ### Land cover groups
 
@@ -262,11 +293,13 @@ Corine Land Cover 2018 (100 m), level-3 codes of each `lc_*` group:
 | `lc_shrub` | 322, 324 |
 | `lc_maquis` | 323 |
 | `lc_sparse` | 331-335 |
-| `lc_water` | 411-423, 511, 512, 521, 522 |
-| `land_share` | Every code but 523 (sea and ocean), so lakes and rivers included |
+| `lc_wetland` | 411-423 |
+| `lc_water` | 511, 512, 521, 522 |
+| `area_km2` | 111-423: every code but water bodies (5xx) |
+| `burnable_km2` | 211-244, 311-324, 333, 334, 411, 412, 421 |
 
-The groups cover every code but 523, so `land_share` is the sum of the
-`lc_*` columns.
+The `lc_*` groups but `lc_water` sum to `area_km2`. Corine also maps the
+Swiss half of Lake Geneva, which only enters `lc_water`.
 
 ### BD Forêt
 
@@ -278,7 +311,7 @@ conifers or both; poplar plantation; heath; herbaceous formation; forest
 without tree cover, i.e. clear-cut, storm-felled or burnt when mapped) and,
 for forests, a dominant species when one covers at least 75 % of the
 canopy. It is rasterised at 50 m (forest types and species) or 25 m (fuel
-classes) to compute the shares of the cells.
+classes) to compute the areas of the cells. It covers France only.
 
 ### Fuel classes
 
@@ -309,10 +342,10 @@ grandes régions écologiques J (Méditerranée) and K (Corse).
 everything the BD Forêt does not map (crops, pastures, vineyards, urban
 areas, water, rocks...).
 
-`fuel_<class>` is the share of the whole cell covered by the class: the BD
+`fuel_<class>` is the area (km²) of the cell covered by the class: the BD
 Forêt is rasterised at 25 m, and each 25 m square of the class counts in
 the cell that holds the centre of its MODIS pixel (see below), i.e. in its
-own cell up to ~120 m at the cell borders. The 14 shares sum to at most 1.
+own cell up to ~120 m at the cell borders.
 
 ### NDVI and NBR
 
@@ -576,121 +609,125 @@ Sources, licenses and build details: the docstrings of `pipeline/build_*.py`.
 ## Sample rows
 
 Twelve rows of `train.parquet`, one column per row: 1-10 drawn at random
-(`DataFrame.sample(10, random_state=0)`), all with `fire` = 0 as 99.4% of
+(`DataFrame.sample(10, random_state=0)`), all with `fire` = 0 as 99.3% of
 the rows; 11-12 drawn at random among the rows with `fire` = 1
-(`sample(2, random_state=0)`). Each group is sorted by date.
+(`sample(2, random_state=0)`). Each group is sorted by date. Sample 1
+gives the unit of each value that has one.
 
 | Column | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `cell_id` | 454 | 271 | 1002 | 1021 | 1085 | 897 | 1068 | 113 | 426 | 192 | 1007 | 298 |
-| `date` | 2015-05-29 | 2016-08-18 | 2017-01-04 | 2019-01-19 | 2019-01-26 | 2020-08-17 | 2021-01-02 | 2021-03-03 | 2024-03-28 | 2024-10-16 | 2019-02-16 | 2020-06-26 |
-| `x` | 387.5 | 912.5 | 962.5 | 712.5 | 612.5 | 612.5 | 1162.5 | 787.5 | 637.5 | 962.5 | 362.5 | 562.5 |
-| `y` | 6687.5 | 6812.5 | 6262.5 | 6237.5 | 6137.5 | 6337.5 | 6187.5 | 6912.5 | 6712.5 | 6862.5 | 6237.5 | 6787.5 |
-| `lon` | -1.131 | 5.87 | 6.24 | 3.154 | 1.94 | 1.907 | 8.637 | 4.203 | 2.17 | 6.576 | -1.148 | 1.15 |
-| `lat` | 47.21 | 48.38 | 43.41 | 43.24 | 42.33 | 44.13 | 42.64 | 49.31 | 47.51 | 48.81 | 43.16 | 48.17 |
-| `road_km` | 21.22 | 27.18 | 41.05 | 35.22 | 7.995 | 0 | NaN | 40.44 | 19.54 | 0 | 0 | 22.18 |
-| `motorway_km` | 0 | 27.18 | 41.05 | 35.22 | 0 | 0 | NaN | 23.76 | 19.54 | 0 | 0 | 22.18 |
-| `road_traffic` | 636 | 518 | 1167.6 | 2277.5 | 30.72 | 0 | NaN | 844.8 | 472.3 | 0 | 0 | 686.6 |
-| `road_dist` | 8.589 | 0.7491 | 1.088 | 0.7945 | 11.25 | 25.31 | NaN | 3.575 | 12.09 | 24.98 | 35.09 | 8.484 |
-| `pop_density` | 110.1 | 26.73 | 97.87 | 234 | 5.303 | 18.73 | 7.767 | 191.6 | 24.63 | 25.84 | 17.88 | 33.34 |
-| `inhabited_share` | 0.9824 | 0.3664 | 0.8016 | 0.576 | 0.0448 | 0.8864 | 0.0208 | 0.3152 | 0.4656 | 0.3568 | 0.5344 | 0.888 |
-| `sparse_share` | 0.6576 | 0.2144 | 0.5168 | 0.3424 | 0.0256 | 0.8256 | 0.008 | 0.1424 | 0.3984 | 0.2096 | 0.4464 | 0.7808 |
-| `land_share` | 1 | 1 | 1 | 0.8198 | 0.1647 | 1 | 0.042 | 1 | 1 | 1 | 0.9806 | 1 |
-| `lc_urban` | 0.05498 | 0.0287 | 0.0763 | 0.09696 | 0.004464 | 0.00872 | 0.0064 | 0.08552 | 0.0293 | 0.02509 | 0.01051 | 0.01958 |
-| `lc_crops` | 0.5877 | 0.2531 | 0.05597 | 0.1565 | 0.01816 | 0.2904 | 0.001696 | 0.7976 | 0.141 | 0.5483 | 0.1559 | 0.8405 |
-| `lc_vine_orchard` | 0.08696 | 0.003744 | 0.2194 | 0.3459 | 0 | 0.01664 | 0.001104 | 0.01077 | 0 | 0.001616 | 0.001472 | 0 |
-| `lc_pasture` | 0.2023 | 0.3502 | 0.005056 | 0.01826 | 0.01368 | 0.2296 | 0 | 0.000912 | 0.0399 | 0.2141 | 0.1311 | 0.05714 |
-| `lc_agri_natural` | 0.02304 | 0.01322 | 0.0269 | 0.01594 | 0.001728 | 0.06442 | 0.000304 | 0.00416 | 0.07227 | 0.008544 | 0.02522 | 0.01016 |
-| `lc_forest` | 0.04437 | 0.3253 | 0.5189 | 0.02653 | 0.06845 | 0.3523 | 0 | 0.06944 | 0.6983 | 0.1932 | 0.2749 | 0.07149 |
-| `lc_grassland` | 0 | 0 | 0 | 0.004512 | 0.02574 | 0.007328 | 0.01458 | 0 | 0 | 0 | 0.3315 | 0 |
-| `lc_shrub` | 0 | 0.02574 | 0.0155 | 0.00104 | 0.01414 | 0.0305 | 0 | 0.03005 | 0.01008 | 0.00544 | 0.03778 | 0.000544 |
-| `lc_maquis` | 0 | 0 | 0.07238 | 0.08899 | 0 | 0 | 0.01435 | 0 | 0 | 0 | 0 | 0 |
-| `lc_sparse` | 0 | 0 | 0.00792 | 0.005296 | 0.01829 | 0 | 0.003568 | 0 | 0 | 0 | 0.01211 | 0 |
-| `lc_water` | 0.000672 | 0 | 0.001664 | 0.05987 | 0 | 0 | 0 | 0.001568 | 0.009136 | 0.00376 | 0 | 0.000624 |
-| `forest_broadleaf` | 0.07539 | 0.3394 | 0.2058 | 0.01921 | 0.01117 | 0.3988 | 0.01978 | 0.05081 | 0.4304 | 0.2002 | 0.3452 | 0.09294 |
-| `forest_conifer` | 0.004628 | 0.007048 | 0.129 | 0.07339 | 0.07283 | 0.009168 | 0.001416 | 0.02389 | 0.1941 | 0.003376 | 0.001268 | 0.00184 |
-| `forest_mixed` | 0.003084 | 0.0274 | 0.3335 | 0.008092 | 0.00326 | 0.008276 | 0.0019 | 0.02235 | 0.09572 | 0.007228 | 0.003288 | 0.002348 |
-| `forest_open` | 0.001132 | 0.001764 | 0.06285 | 0.0357 | 0.00474 | 0.02783 | 0.01062 | 0.004944 | 0.0109 | 0.001868 | 0.04879 | 0.000252 |
-| `heath` | 0.001396 | 0.000268 | 0.0263 | 0.1055 | 0.02965 | 0.01139 | 0.01136 | 0.008612 | 0.01505 | 0.002 | 0.279 | 0.002852 |
-| `sp_pine_maritime` | 0.00212 | 0 | 0.006988 | 0 | 0 | 0 | 0.000116 | 0 | 0.00482 | 0 | 0 | 0.000172 |
-| `sp_pine_aleppo` | 0 | 0 | 0.1043 | 0.03996 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `sp_pine_scots` | 0.0004 | 0.00116 | 0 | 0 | 0.001728 | 1.2e-05 | 0 | 0.01198 | 0.1081 | 0.001484 | 0 | 0 |
-| `sp_pine_black` | 0.000996 | 0.000676 | 9.6e-05 | 0 | 0.000268 | 0.004504 | 0 | 0.00868 | 0.03854 | 0.00028 | 0.000184 | 0.001176 |
-| `sp_pine_mountain` | 0 | 0 | 0 | 0 | 0.06692 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `sp_pine_other` | 0 | 0 | 0.006156 | 0.00634 | 0 | 1.6e-05 | 0.000788 | 0 | 3.6e-05 | 0 | 0 | 0 |
-| `sp_pine_mixed` | 0 | 0 | 0.007612 | 0.003332 | 0 | 3.6e-05 | 0.000284 | 0.002832 | 0.0344 | 0 | 0 | 0 |
-| `sp_fir_spruce` | 0 | 0.003892 | 0 | 0 | 9.6e-05 | 0.0001 | 0 | 9.6e-05 | 0.000384 | 0.000764 | 0 | 0 |
-| `sp_douglas` | 0.001008 | 0.000452 | 0 | 0 | 0 | 0.002536 | 0 | 0 | 0.002632 | 0.000344 | 0.000284 | 0.000444 |
-| `sp_larch` | 0 | 0.000312 | 0 | 0 | 0.000104 | 0 | 0 | 0 | 0 | 0.000324 | 0.000272 | 0 |
-| `sp_conifer_mixed` | 0.000104 | 0.000556 | 0.003844 | 0.02376 | 0.003712 | 0.001964 | 0.000228 | 0.0003 | 0.005256 | 0.00018 | 0.000528 | 4.8e-05 |
-| `sp_oak_evergreen` | 0 | 0 | 0.05046 | 0.000492 | 0 | 8e-06 | 3.6e-05 | 0 | 0 | 0.000484 | 0 | 0 |
-| `sp_oak_deciduous` | 0.009032 | 0.05864 | 0.03774 | 0 | 0.000204 | 0.2639 | 0 | 0.000116 | 0.02232 | 0.05995 | 0.06496 | 0.03725 |
-| `sp_beech` | 0 | 0.05988 | 0 | 0 | 0 | 0 | 0 | 0.000204 | 0 | 0.008464 | 0.1199 | 0 |
-| `sp_chestnut` | 0.002932 | 0 | 0.00158 | 0 | 0 | 0.004912 | 0 | 0 | 0.00134 | 0 | 0.001792 | 0 |
-| `sp_robinia` | 6.8e-05 | 0 | 0 | 4e-05 | 0 | 0 | 0 | 4.8e-05 | 0.000156 | 0 | 9.2e-05 | 0 |
-| `sp_poplar` | 0.00288 | 0.000348 | 0 | 0 | 0 | 0.001736 | 0 | 0.003056 | 0.00232 | 0.00032 | 4.8e-05 | 0.000988 |
-| `sp_broadleaf_mixed` | 0.06048 | 0.2206 | 0.116 | 0.01868 | 0.01096 | 0.1283 | 0.01974 | 0.04739 | 0.4043 | 0.131 | 0.1584 | 0.0547 |
-| `sp_mixed` | 0.003084 | 0.0274 | 0.3335 | 0.008092 | 0.00326 | 0.008276 | 0.0019 | 0.02235 | 0.09572 | 0.007228 | 0.003288 | 0.002348 |
-| `fuel_broadleaf_decid` | 0.07168 | 0.3376 | 0.03931 | 4.2e-05 | 0.01006 | 0.3703 | 2e-06 | 0.04484 | 0.4203 | 0.1975 | 0.2983 | 0.09132 |
-| `fuel_broadleaf_med` | 0 | 0 | 0.08947 | 0.009229 | 0 | 0 | 0.0102 | 0 | 0 | 0 | 0 | 0 |
-| `fuel_oak_evergreen` | 0 | 0 | 0.05026 | 0.000481 | 0 | 3e-06 | 3.1e-05 | 0 | 0 | 0.000488 | 0 | 0 |
-| `fuel_pine_maritime` | 0.002121 | 0 | 0.006985 | 0 | 0 | 0 | 0.00011 | 0 | 0.004779 | 0 | 0 | 0.000174 |
-| `fuel_pine_aleppo` | 0 | 0 | 0.1044 | 0.03974 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `fuel_pine_mountain` | 0.001396 | 0.001785 | 0.01355 | 0.009715 | 0.06909 | 0.004731 | 0.001131 | 0.02348 | 0.1809 | 0.001768 | 0.000194 | 0.001141 |
-| `fuel_fir_spruce_douglas` | 0.000971 | 0.004343 | 0 | 0 | 9e-05 | 0.00257 | 0 | 9.5e-05 | 0.003036 | 0.001113 | 0.000279 | 0.00043 |
-| `fuel_larch` | 0 | 0.000318 | 0 | 0 | 0.000116 | 0 | 0 | 0 | 0 | 0.000327 | 0.000258 | 0 |
-| `fuel_conifer_mixed` | 0.000107 | 0.000454 | 0.000588 | 0.001854 | 0.000221 | 0.001806 | 0.000108 | 0.000184 | 0.003759 | 0.000156 | 3.5e-05 | 4.5e-05 |
-| `fuel_mixed` | 0.003101 | 0.02683 | 0.3011 | 0.003723 | 0.003064 | 0.007362 | 0.000793 | 0.0207 | 0.09414 | 0.006983 | 0.00202 | 0.002362 |
-| `fuel_open_forest` | 0.001156 | 0.00181 | 0.06198 | 0.03573 | 0.004637 | 0.02766 | 0.01077 | 0.004874 | 0.01093 | 0.00177 | 0.04872 | 0.000219 |
-| `fuel_heath_med` | 0 | 0 | 0.0267 | 0.1048 | 0 | 0 | 0.01135 | 0 | 0 | 0 | 0 | 0 |
-| `fuel_heath_other` | 0.001348 | 0.000276 | 0 | 0 | 0.02955 | 0.01128 | 9e-06 | 0.008618 | 0.0151 | 0.002011 | 0.279 | 0.002897 |
-| `fuel_grass` | 0.000106 | 0.000205 | 0.00043 | 0.002477 | 0.017 | 0.002471 | 0 | 0.000275 | 0.001646 | 0.000463 | 0.03876 | 0 |
-| `fuel_px` | 248 | 3030 | 2971 | 825 | 1087 | 2401 | 134 | 479 | 4024 | 1765 | 4109 | 463 |
-| `fuel_pure_share` | 0.2487 | 0.6978 | 0.356 | 0.3306 | 0.6932 | 0.4656 | 0.3247 | 0.3809 | 0.4559 | 0.7067 | 0.5188 | 0.3788 |
-| `holiday_pop_share` | 0 | 1 | 0 | 0 | 0 | 1 | 1 | 0.4571 | 0 | 0 | 0.7151 | 0 |
-| `holiday_zone_a` | 0 | 1 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
-| `holiday_zone_b` | 0 | 1 | 0 | 0 | 0 | 1 | 1 | 1 | 0 | 0 | 1 | 0 |
-| `holiday_zone_c` | 0 | 1 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
-| `summer_holiday` | 0 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `short_holiday` | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 1 | 0 |
+| `cell_id` | 948 | 538 | 581 | 1012 | 1046 | 422 | 510 | 194 | 80 | 664 | 805 | 999 |
+| `date` | 2015-06-28 | 2015-08-31 | 2017-04-20 | 2017-11-02 | 2019-10-17 | 2019-10-19 | 2021-02-09 | 2021-07-06 | 2024-06-25 | 2024-08-17 | 2017-07-17 | 2022-07-26 |
+| `x` | 387.5 km | 562.5 | 712.5 | 487.5 | 637.5 | 537.5 | 837.5 | 1012.5 | 662.5 | 362.5 | 437.5 | 887.5 |
+| `y` | 6287.5 km | 6637.5 | 6612.5 | 6237.5 | 6212.5 | 6712.5 | 6662.5 | 6862.5 | 6937.5 | 6537.5 | 6412.5 | 6262.5 |
+| `lon` | -0.8718° | 1.196 | 3.163 | 0.3866 | 2.234 | 0.8415 | 4.811 | 7.255 | 2.482 | -1.351 | -0.3181 | 5.315 |
+| `lat` | 43.62° | 46.82 | 46.61 | 43.21 | 43.01 | 47.49 | 47.05 | 48.79 | 49.54 | 45.85 | 44.76 | 43.44 |
+| `road_km` | 15.68 km | 0 | 16.11 | 26.78 | 0 | 49.7 | 56.18 | 46.22 | 0 | 0 | 9.909 | 69.52 |
+| `motorway_km` | 15.68 km | 0 | 0 | 26.78 | 0 | 40.16 | 56.18 | 33.33 | 0 | 0 | 5.116 | 69.52 |
+| `road_traffic` | 301.6 10³ veh·km/day | 0 | 244.2 | 603.4 | 0 | 1312.0 | 2146.0 | 984.5 | 0 | 0 | 504 | 5026.4 |
+| `road_dist` | 12.13 km | 31.59 | 7.887 | 8.598 | 21.65 | 4.696 | 4.061 | 4.527 | 10.75 | 23.35 | 8.444 | 2.402 |
+| `population` | 37426.5 inhab. | 6858.0 | 25013.5 | 21311.5 | 26606.0 | 173369.0 | 51006.0 | 63276.0 | 43029.5 | 17542.0 | 96003.0 | 563569.5 |
+| `pop_density` | 60 inhab./km² | 11.97 | 40.46 | 34.29 | 42.57 | 281.7 | 81.88 | 101.2 | 68.85 | 122.3 | 155.7 | 1000.4 |
+| `inhabited_km2` | 578 km² | 376 | 514 | 544 | 406 | 544 | 323 | 352 | 280 | 106 | 592 | 478 |
+| `sparse_km2` | 380 km² | 350 | 443 | 455 | 310 | 322 | 160 | 149 | 122 | 43 | 228 | 100 |
+| `area_km2` | 623.7 km² | 572.9 | 618.2 | 621.5 | 625 | 615.5 | 622.9 | 625 | 625 | 143.4 | 616.5 | 563.4 |
+| `burnable_km2` | 600.5 km² | 566.3 | 600.1 | 601.7 | 609.3 | 538.2 | 577 | 569.9 | 593.4 | 116.7 | 565.3 | 336.1 |
+| `lc_urban` | 23.27 km² | 6.63 | 18.06 | 19.81 | 15.68 | 76.61 | 45.87 | 55.1 | 31.57 | 22.37 | 51.2 | 226.3 |
+| `lc_crops` | 411.6 km² | 215.6 | 150.7 | 334.8 | 71.94 | 319.8 | 200.4 | 146.5 | 540.9 | 18.45 | 97.52 | 80.57 |
+| `lc_vine_orchard` | 2.05 km² | 0.88 | 0.25 | 0 | 145.2 | 31.24 | 71.47 | 12.44 | 0.24 | 8.46 | 273.5 | 13.53 |
+| `lc_pasture` | 9.44 km² | 178.4 | 340.6 | 53.28 | 14.44 | 33.64 | 64.39 | 117.1 | 2.54 | 7.19 | 44.52 | 2.39 |
+| `lc_agri_natural` | 47.89 km² | 31.27 | 8.5 | 33.28 | 44.02 | 16.1 | 12.35 | 5.7 | 9.83 | 6.52 | 13.94 | 12.58 |
+| `lc_forest` | 125.1 km² | 120.9 | 93.76 | 180.3 | 246.3 | 133.3 | 206.7 | 286.7 | 39.29 | 44.72 | 133.6 | 72.91 |
+| `lc_grassland` | 0 km² | 0 | 0 | 0 | 16.97 | 0 | 5.04 | 0 | 0 | 0 | 0 | 0 |
+| `lc_shrub` | 4.44 km² | 15.01 | 6.25 | 0 | 48.57 | 4.17 | 16.68 | 1.54 | 0.07 | 6.16 | 2.14 | 7.2 |
+| `lc_maquis` | 0 km² | 0 | 0 | 0 | 18.78 | 0 | 0 | 0 | 0 | 0 | 0 | 119 |
+| `lc_sparse` | 0 km² | 0 | 0 | 0 | 3.04 | 0.75 | 0 | 0 | 0 | 3.34 | 0 | 27.49 |
+| `lc_wetland` | 0 km² | 4.27 | 0 | 0 | 0 | 0 | 0 | 0 | 0.55 | 26.19 | 0 | 1.33 |
+| `lc_water` | 1.27 km² | 52.1 | 6.82 | 3.48 | 0 | 9.46 | 2.09 | 0 | 0 | 0 | 8.52 | 34.78 |
+| `forest_broadleaf` | 135 km² | 147.6 | 114.9 | 168.8 | 217.4 | 136.9 | 195.2 | 132.1 | 48.17 | 17.58 | 151.1 | 16.16 |
+| `forest_conifer` | 14.63 km² | 15.3 | 5.765 | 8.65 | 67 | 7.065 | 20.62 | 74.82 | 0.3975 | 25.45 | 7.135 | 107.7 |
+| `forest_mixed` | 17.1 km² | 10.53 | 2.015 | 21.53 | 67.94 | 3.092 | 27.93 | 66.22 | 0.37 | 7.965 | 13.73 | 43.18 |
+| `forest_open` | 3.6 km² | 14.8 | 0.8775 | 1.02 | 44.59 | 1.352 | 12.13 | 0.5375 | 0.015 | 1.735 | 3.805 | 62.03 |
+| `heath` | 3.81 km² | 19.58 | 1.06 | 3.602 | 39.33 | 3.223 | 1.883 | 0.345 | 0.275 | 4.733 | 7.84 | 94.58 |
+| `sp_pine_maritime` | 12.62 km² | 5.635 | 0 | 0 | 2.352 | 2.76 | 0 | 0 | 0 | 24.4 | 6.73 | 0 |
+| `sp_pine_aleppo` | 0 km² | 0 | 0.07 | 0 | 2.473 | 0 | 0 | 0 | 0 | 0 | 0 | 77.83 |
+| `sp_pine_scots` | 0 km² | 2.898 | 0.705 | 0.3725 | 2.953 | 0.3625 | 0.365 | 22.66 | 0 | 0 | 0 | 0 |
+| `sp_pine_black` | 0.26 km² | 5.177 | 2.55 | 2.795 | 35.38 | 3.42 | 14.52 | 0 | 0.165 | 0 | 0.145 | 0 |
+| `sp_pine_mountain` | 0 km² | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `sp_pine_other` | 0.9975 km² | 0 | 0.025 | 0.595 | 0.59 | 0 | 0 | 0 | 0 | 0 | 0 | 0.205 |
+| `sp_pine_mixed` | 0 km² | 0.8175 | 0.3675 | 0.21 | 4.773 | 0.1775 | 1.11 | 0 | 0 | 0.025 | 0.075 | 0.995 |
+| `sp_fir_spruce` | 0 km² | 0 | 0.0275 | 0.04 | 1.893 | 0 | 1.675 | 26.17 | 0 | 0 | 0 | 0 |
+| `sp_douglas` | 0 km² | 0.2325 | 1.62 | 3.2 | 2.915 | 0.175 | 0.5825 | 5.14 | 0.1675 | 0 | 0 | 0 |
+| `sp_larch` | 0 km² | 0 | 0 | 0 | 0 | 0 | 0.0625 | 1.105 | 0 | 0 | 0 | 0 |
+| `sp_conifer_mixed` | 0.755 km² | 0.5425 | 0.4 | 1.438 | 13.68 | 0.17 | 2.3 | 19.74 | 0.065 | 1.033 | 0.185 | 28.68 |
+| `sp_oak_evergreen` | 0 km² | 0 | 0 | 0 | 26.51 | 0 | 0 | 0 | 0 | 0 | 0 | 0.155 |
+| `sp_oak_deciduous` | 48.78 km² | 63.81 | 80.31 | 34.26 | 78.9 | 25.18 | 51.78 | 15.31 | 4.645 | 0.1375 | 38.27 | 0.965 |
+| `sp_beech` | 0 km² | 0 | 0 | 0.61 | 10.19 | 0 | 7.657 | 54.35 | 0 | 0 | 0 | 0 |
+| `sp_chestnut` | 0.1025 km² | 0.195 | 0 | 3.18 | 0.7 | 0.395 | 0 | 0 | 0 | 0 | 1.405 | 0 |
+| `sp_robinia` | 1.327 km² | 0.6025 | 0.1025 | 0.0875 | 0 | 0.37 | 0.6275 | 0.1075 | 0.3175 | 0.03 | 4.883 | 0 |
+| `sp_poplar` | 9.195 km² | 1.58 | 1.38 | 0.0225 | 0.3975 | 3.023 | 0.8 | 0.1675 | 4.15 | 0.44 | 5.535 | 0.0075 |
+| `sp_broadleaf_mixed` | 75.57 km² | 81.38 | 33.15 | 130.6 | 100.6 | 107.9 | 134.3 | 62.14 | 39.06 | 16.97 | 101 | 15.03 |
+| `sp_mixed` | 17.1 km² | 10.53 | 2.015 | 21.53 | 67.94 | 3.092 | 27.93 | 66.22 | 0.37 | 7.965 | 13.73 | 43.18 |
+| `fuel_broadleaf_decid` | 123.9 km² | 132.1 | 112.7 | 167.6 | 152.2 | 132.3 | 186 | 131 | 44.04 | 16.76 | 141.8 | 0.9669 |
+| `fuel_broadleaf_med` | 0 km² | 0 | 0 | 0 | 16.74 | 0 | 0 | 0 | 0 | 0 | 0 | 7.111 |
+| `fuel_oak_evergreen` | 0 km² | 0 | 0 | 0 | 26.45 | 0 | 0 | 0 | 0 | 0 | 0 | 0.1538 |
+| `fuel_pine_maritime` | 12.68 km² | 5.664 | 0 | 0 | 2.333 | 2.751 | 0 | 0 | 0 | 24.4 | 6.811 | 0 |
+| `fuel_pine_aleppo` | 0 km² | 0 | 0.07563 | 0 | 2.517 | 0 | 0 | 0 | 0 | 0 | 0 | 77.98 |
+| `fuel_pine_mountain` | 1.264 km² | 8.788 | 3.662 | 3.962 | 43.59 | 3.995 | 15.94 | 22.66 | 0.1719 | 0.02625 | 0.235 | 1.199 |
+| `fuel_fir_spruce_douglas` | 0 km² | 0.2331 | 1.697 | 3.267 | 4.724 | 0.1769 | 2.306 | 31.32 | 0.1688 | 0 | 0 | 0 |
+| `fuel_larch` | 0 km² | 0 | 0 | 0 | 0 | 0 | 0.05875 | 1.102 | 0 | 0 | 0 | 0 |
+| `fuel_conifer_mixed` | 0.3938 km² | 0.3769 | 0.405 | 1.438 | 7.153 | 0.1625 | 1.691 | 19.68 | 0.05438 | 0.105 | 0.07688 | 2.792 |
+| `fuel_mixed` | 16.05 km² | 9.903 | 1.99 | 21.56 | 51.08 | 3.176 | 24.94 | 66.05 | 0.3781 | 7.569 | 13.29 | 20.4 |
+| `fuel_open_forest` | 3.521 km² | 14.68 | 0.8694 | 0.995 | 44.6 | 1.336 | 12.1 | 0.5269 | 0.01625 | 1.678 | 3.893 | 56.67 |
+| `fuel_heath_med` | 0 km² | 0 | 0 | 0 | 18.41 | 0 | 0 | 0 | 0 | 0 | 0 | 94.39 |
+| `fuel_heath_other` | 3.814 km² | 19.53 | 1.029 | 3.683 | 20.72 | 3.245 | 1.86 | 0.3663 | 0.2862 | 4.754 | 7.903 | 0.006875 |
+| `fuel_grass` | 0 km² | 6.661 | 0.3825 | 0.03312 | 0.4306 | 0 | 0.3562 | 0.7912 | 0 | 1.942 | 0 | 0.905 |
+| `fuel_px` | 629 px | 1195 | 1369 | 1776 | 2008 | 1316 | 2670 | 2416 | 420 | 509 | 909 | 2055 |
+| `fuel_pure_share` | 0.1987 | 0.3061 | 0.5763 | 0.4399 | 0.2697 | 0.454 | 0.5654 | 0.4688 | 0.4757 | 0.4609 | 0.2548 | 0.4079 |
+| `holiday_pop_share` | 0 | 1 | 0.7192 | 1 | 0 | 1 | 0.258 | 0.9959 | 0 | 1 | 1 | 1 |
+| `holiday_zone_a` | 0 | 1 | 1 | 1 | 0 | 1 | 1 | 1 | 0 | 1 | 1 | 1 |
+| `holiday_zone_b` | 0 | 1 | 1 | 1 | 0 | 1 | 0 | 1 | 0 | 1 | 1 | 1 |
+| `holiday_zone_c` | 0 | 1 | 0 | 1 | 0 | 1 | 0 | 1 | 0 | 1 | 1 | 1 |
+| `summer_holiday` | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 1 | 1 | 1 |
+| `short_holiday` | 0 | 0 | 1 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
 | `public_holiday` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `bridge_day` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `long_weekend` | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
-| `t_mean` | 14.84 | 17.38 | 6.611 | 5 | 2 | 19.26 | 9.5 | 8.85 | 8.867 | 13.97 | 10.49 | 22.72 |
-| `t_min` | 11.96 | 13.86 | 0.2778 | 0.8875 | -0.375 | 13.53 | 6.4 | 2.917 | 5.467 | 11.78 | 0.3889 | 19.48 |
-| `t_max` | 18.49 | 20.63 | 11.09 | 9.262 | 6.45 | 23.82 | 12.6 | 14.68 | 11.17 | 16.44 | 16.57 | 28.83 |
-| `rain` | 0.4444 | 2.117 | 0 | 0.45 | 0.05 | 0.03333 | 4.6 | 0.375 | 3.733 | 0.7556 | 0 | 0 |
-| `snow` | 0 | 0 | 0 | 0 | 0.025 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `wind` | 3.133 | 2.158 | 4.456 | 1.438 | 1.5 | 0.8 | 3.7 | 1.092 | 7.3 | 3.267 | 3.178 | 3.608 |
-| `rh` | 71.83 | 87.21 | 51.62 | 78.45 | 54.5 | 72.23 | 79.2 | 75.7 | 77.17 | 93.82 | 48.47 | 72.79 |
-| `q` | 7.432 | 11.12 | 3.018 | 4.2 | 2.84 | 10.09 | 5.803 | 5.337 | 5.481 | 9.512 | 3.738 | 12.47 |
-| `sw_rad` | 2489.9 | 1073.5 | 854.1 | 714.2 | 1016.2 | 1493.5 | 305.6 | 807.6 | 1357.6 | 313.4 | 1394.6 | 1904.6 |
-| `lw_rad` | 2748.0 | 3216.4 | 2243.5 | 2509.9 | 2140.4 | 3037.3 | 2655.7 | 2685.8 | 2517.4 | 3129.2 | 2402.5 | 3241.2 |
-| `etp` | 4.144 | 2.108 | 1.733 | 0.65 | 0.925 | 2.811 | 1.1 | 1.108 | 2.033 | 0.7222 | 2.522 | 4.908 |
-| `evap` | 2.756 | 1.725 | 1.322 | 0.5 | 0.125 | 1.389 | 0.6 | 0.8 | 2.2 | 0.2778 | 2.233 | 1.842 |
-| `swi` | 0.3837 | 0.4281 | 0.7857 | 0.6553 | 0.6037 | 0.217 | 1.047 | 0.7517 | 0.9261 | 0.772 | 0.9796 | 0.3078 |
-| `wg_root` | 0.2089 | 0.286 | 0.2943 | 0.2819 | 0.2442 | 0.2222 | 0.32 | 0.2962 | 0.2288 | 0.3401 | 0.3164 | 0.2323 |
-| `snow_depth` | 0 | 0 | 0 | 0 | 0.07925 | 0 | 0 | 0 | 0 | 0 | 0.002556 | 0 |
-| `rain_3d` | 0.01111 | 4.9 | 0.1222 | 0 | 0.95 | 5.056 | 15.6 | 0 | 18.01 | 3.756 | 0.1111 | 0.9333 |
-| `rain_7d` | 0.01111 | 4.9 | 0.3222 | 0.1 | 1 | 16.4 | 49.5 | 1.675 | 21.83 | 23.39 | 13.77 | 3.05 |
-| `rain_30d` | 96.93 | 44.72 | 27.43 | 0.3625 | 1.25 | 18.22 | 140.2 | 35.22 | 69.44 | 103 | 315.2 | 43.13 |
-| `days_since_rain` | 10 | 1 | 15 | 34 | 41 | 2 | 1 | 13 | 1 | 2 | 5 | 5 |
-| `t_max_7d` | 19.27 | 25.4 | 11.25 | 11.25 | -0.05 | 29.08 | 11.56 | 12.92 | 14.42 | 14.85 | 12.84 | 24.89 |
-| `rh_7d` | 78.4 | 68.61 | 76.15 | 71.32 | 70.6 | 65.47 | 74.23 | 75.2 | 79.67 | 87.99 | 68.27 | 69.33 |
-| `swi_prev` | 0.3997 | 0.4178 | 0.7922 | 0.658 | 0.592 | 0.223 | 1.035 | 0.759 | 0.9267 | 0.7747 | 0.9996 | 0.3128 |
-| `vi_px` | 248 | 3030 | 2953 | 812 | 283 | 2400 | 115 | 445 | 4024 | 1763 | 4086 | 462 |
-| `vi_valid_share` | 1 | 1 | 0.9939 | 0.9842 | 0.2603 | 0.9996 | 0.8582 | 0.929 | 1 | 0.9989 | 0.9944 | 0.9978 |
-| `vi_prev_share` | 0 | 0 | 0 | 0.003695 | 0.3958 | 0 | 0.113 | 0 | 0 | 0.688 | 0.9298 | 0 |
-| `ndvi_pct` | 0.7964 | 0.7804 | 0.4793 | 0.6655 | 0.5474 | 0.6358 | 0.5203 | 0.1527 | 0.2886 | 0.6239 | 0.3202 | 0.7332 |
-| `ndvi_pct_p10` | 0.6298 | 0.5199 | 0.1538 | 0.07821 | 0.03281 | 0.4368 | 0.1131 | 0.01479 | 0.07191 | 0.4773 | 0.09199 | 0.4281 |
-| `ndvi_extreme` | 0 | 0.00363 | 0.0535 | 0.1084 | 0.1696 | 0.001667 | 0.09565 | 0.5191 | 0.1692 | 0.003403 | 0.1072 | 0.006494 |
-| `nbr_pct` | 0.7366 | 0.7399 | 0.4355 | 0.6527 | 0.6155 | 0.5785 | 0.5237 | 0.1646 | 0.3398 | 0.6851 | 0.3532 | 0.7063 |
-| `nbr_pct_p10` | 0.5206 | 0.4701 | 0.09482 | 0.2572 | 0.02166 | 0.3479 | 0.0212 | 0.01424 | 0.128 | 0.467 | 0.006027 | 0.4136 |
-| `nbr_extreme` | 0 | 0.0006601 | 0.106 | 0.04803 | 0.1696 | 0.002917 | 0.1739 | 0.4562 | 0.05641 | 0.001134 | 0.2543 | 0.002165 |
-| `dry_gap` | -0.05973 | -0.04046 | -0.04381 | -0.01289 | 0.06815 | -0.05736 | 0.003408 | 0.01187 | 0.05118 | 0.06123 | 0.03299 | -0.02697 |
-| `burnt_1y` | 0 | 0 | 0.006059 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `burnt_5y` | 0 | 0 | 0.006059 | 0.001212 | 0 | 0.0004165 | 0 | 0 | 0 | 0 | 0.004867 | 0 |
-| `vi_age` | 5 | 7 | 2 | 3 | 10 | 6 | 16 | 14 | 8 | 2 | 15 | 2 |
+| `long_weekend` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |
+| `t_mean` | 21.91 °C | 23.53 | 5.405 | 11.69 | 12.87 | 12.87 | 0.1182 | 16.31 | 22.4 | 19.95 | 27.04 | 27.31 |
+| `t_min` | 17.17 °C | 18.87 | -0.221 | 7.494 | 8.856 | 12.5 | -0.9777 | 15.75 | 17.1 | 19.33 | 21.75 | 23.61 |
+| `t_max` | 28.14 °C | 29.64 | 10.61 | 18 | 17.86 | 14.28 | 1.25 | 17.92 | 27.65 | 21.02 | 31.91 | 30.86 |
+| `rain` | 0 mm | 46.53 | 0 | 0 | 0.1206 | 18.16 | 0.6448 | 8.854 | 0 | 12.5 | 0 | 0 |
+| `snow` | 0 mm | 0 | 0 | 0 | 0 | 0 | 3.475 | 0 | 0 | 0 | 0 | 0 |
+| `wind` | 1.588 m/s | 2.382 | 2.514 | 1.587 | 1.238 | 2.783 | 2.146 | 2.753 | 2.386 | 2.6 | 3.042 | 6.592 |
+| `rh` | 76.1 % | 70.97 | 54.73 | 70.76 | 82.58 | 92.94 | 91.21 | 89.87 | 70.81 | 89.19 | 51.88 | 44.39 |
+| `q` | 12.27 g/kg | 12.84 | 3.006 | 6.2 | 7.902 | 8.623 | 3.607 | 10.71 | 11.76 | 12.89 | 11.22 | 9.971 |
+| `sw_rad` | 2627.4 J/cm² | 922.8 | 2745.2 | 347.4 | 868.3 | 401.9 | 300.4 | 988.1 | 2418.3 | 869.7 | 3138.7 | 2827.1 |
+| `lw_rad` | 3436.8 J/cm² | 3335.1 | 1973.6 | 2741.5 | 2964.7 | 3126.5 | 2600.0 | 3219.3 | 3152.4 | 3491.7 | 3230.9 | 3178.7 |
+| `etp` | 5.049 mm | 3.048 | 3.279 | 1.333 | 1.295 | 0.7965 | 0.4195 | 1.941 | 5.074 | 1.8 | 7.353 | 8.595 |
+| `evap` | 3.693 mm | 2.402 | 2.745 | 0.1 | 0.7775 | 0.8095 | 0.309 | 2.661 | 4.429 | 2.112 | 3.348 | 0.411 |
+| `swi` | 0.5619 | 0.2311 | 0.594 | 0.3651 | 0.2136 | 0.3408 | 1.006 | 0.7202 | 0.7326 | 0.3946 | 0.4219 | 0.0714 |
+| `wg_root` | 0.2644 | 0.1904 | 0.2762 | 0.2367 | 0.1944 | 0.2241 | 0.3406 | 0.2792 | 0.2939 | 0.2317 | 0.2573 | 0.187 |
+| `snow_depth` | 0 m | 0 | 0 | 0 | 0 | 0 | 0.00254 | 0 | 0 | 0 | 0 | 0 |
+| `rain_3d` | 0.0168 mm | 0 | 0 | 1.27 | 7.642 | 13.21 | 7.512 | 15.88 | 0.8485 | 6.7 | 0 | 0 |
+| `rain_7d` | 0.03225 mm | 4.755 | 0.2851 | 2.084 | 7.902 | 20.35 | 21.02 | 44.17 | 24.77 | 8.5 | 3.138 | 0 |
+| `rain_30d` | 89.62 mm | 61.26 | 41.38 | 17.96 | 41.8 | 68.96 | 94.31 | 113 | 76.27 | 16.11 | 69 | 0.1717 |
+| `days_since_rain` | 12 days | 4 | 19 | 3 | 3 | 1 | 2 | 1 | 4 | 1 | 7 | 33 |
+| `t_max_7d` | 26.85 °C | 25.8 | 13.71 | 16.8 | 19.81 | 18.5 | 8.159 | 20.35 | 20.89 | 25.42 | 24.85 | 33.59 |
+| `rh_7d` | 71.8 % | 71.76 | 71.67 | 80.14 | 78.22 | 85.52 | 91.31 | 83.45 | 82.81 | 75.99 | 75.58 | 57.42 |
+| `swi_prev` | 0.5785 | 0.1475 | 0.6057 | 0.3669 | 0.217 | 0.3072 | 1.015 | 0.7059 | 0.7534 | 0.3335 | 0.4355 | 0.07316 |
+| `vi_px` | 629 px | 1195 | 1369 | 1775 | 2008 | 1310 | 2562 | 2415 | 420 | 507 | 909 | 2040 |
+| `vi_valid_share` | 1 | 1 | 1 | 0.9994 | 1 | 0.9954 | 0.9596 | 0.9996 | 1 | 0.9961 | 1 | 0.9927 |
+| `vi_prev_share` | 0 | 0 | 0 | 0 | 0 | 0.02824 | 0.03747 | 0 | 0.2619 | 0.04339 | 0 | 0.002451 |
+| `ndvi_pct` | 0.7223 | 0.6115 | 0.2697 | 0.6133 | 0.6369 | 0.5768 | 0.1931 | 0.8213 | 0.7516 | 0.755 | 0.789 | 0.2705 |
+| `ndvi_pct_p10` | 0.4559 | 0.4044 | 0.1044 | 0.5091 | 0.4278 | 0.3596 | 0.05145 | 0.6237 | 0.5209 | 0.4758 | 0.5487 | 0.02393 |
+| `ndvi_extreme` | 0.004769 | 0.009205 | 0.08619 | 0.002817 | 0.006474 | 0.02137 | 0.283 | 0.0008282 | 0.002381 | 0.02959 | 0.006601 | 0.2873 |
+| `nbr_pct` | 0.6393 | 0.5683 | 0.2229 | 0.5644 | 0.6397 | 0.5619 | 0.238 | 0.7567 | 0.7931 | 0.7078 | 0.6673 | 0.2834 |
+| `nbr_pct_p10` | 0.4039 | 0.3001 | 0.07947 | 0.3116 | 0.3223 | 0.2661 | 0.07857 | 0.5352 | 0.5602 | 0.4288 | 0.4566 | 0.04314 |
+| `nbr_extreme` | 0.004769 | 0.01339 | 0.1841 | 0.01521 | 0.01444 | 0.01908 | 0.1409 | 0.0004141 | 0 | 0.01578 | 0.0022 | 0.2402 |
+| `dry_gap` | -0.08299 | -0.04321 | -0.04677 | -0.04892 | 0.002805 | -0.01492 | 0.04482 | -0.06464 | 0.04152 | -0.04727 | -0.1217 | 0.01291 |
+| `burnt_1y` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `burnt_5y` | 0 | 0 | 0 | 0.0005631 | 0 | 0 | 0 | 0.0004139 | 0 | 0 | 0 | 0 |
+| `vi_age` | 3 days | 3 | 14 | 2 | 2 | 4 | 8 | 11 | 1 | 6 | 6 | 15 |
 | `fire` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| `n_fires` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| `area_m2` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 50005 | 190000 |
+| `n_fires` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 2 |
+| `area_m2` | 0 m² | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 700 | 600 |

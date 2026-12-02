@@ -1,4 +1,4 @@
-"""IGN BD Forêt v2 -> static forest-type shares per cell.
+"""IGN BD Forêt v2 -> static forest-type areas per cell.
 
 Source: BD Forêt® version 2.0 (IGN, Licence Ouverte), one shapefile per
 département (96, Corsica included) on the Géoplateforme
@@ -11,8 +11,8 @@ grassland...) and its dominant species (``ESSENCE``). Corine Land Cover
 
 Each département is rasterised at 50 m on a Lambert-93 grid aligned on the
 25 km cells; the (type, species) pixel counts per cell are cached in
-``data/interim/bdforet/``. Per cell, the share of the *whole* 25 km cell
-(625 km2) covered by:
+``data/interim/bdforet/``. Per cell, the area (km², French by construction)
+covered by:
 
 - ``forest_broadleaf``, ``forest_conifer``, ``forest_mixed``: closed or
   open forest of that composition (poplar plantations count as broadleaf);
@@ -144,7 +144,7 @@ def counts(archive):
 
 def features(c, grid):
     c = c.merge(grid[["ix", "iy", "cell_id"]], on=["ix", "iy"])
-    c["share"] = c["n"] / (CELL_SIZE // RES) ** 2
+    c["km2"] = c["n"] * RES ** 2 / 1e6
     tfv, essence = c["tfv"].map(norm), c["essence"].map(norm)
     forest = tfv.str.startswith("foret")
     cols = {name: forest & tfv.str.endswith(key)
@@ -155,7 +155,7 @@ def features(c, grid):
     species = essence.map(SPECIES)
     for name in SPECIES.values():
         cols[name] = species.eq(name)
-    out = pd.DataFrame({name: c["share"].where(m, 0.)
+    out = pd.DataFrame({name: c["km2"].where(m, 0.)
                         for name, m in cols.items()})
     out["cell_id"] = c["cell_id"]
     out = out.groupby("cell_id").sum()
@@ -200,8 +200,8 @@ def main():
     grid = pd.read_parquet(INTERIM / "grid.parquet")
     out = features(c, grid)
     out.to_parquet(INTERIM / "forest_cell.parquet", index=False)
-    print(f"{len(out)} cells; mean share of the cell (%):")
-    print((out[FEATURES].mean() * 100).round(2).to_string())
+    print(f"{len(out)} cells; mean km2 per cell:")
+    print(out[FEATURES].mean().round(2).to_string())
 
 
 if __name__ == "__main__":

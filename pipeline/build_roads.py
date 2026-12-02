@@ -19,10 +19,11 @@ Per cell:
 - ``motorway_km``: of which motorways (km);
 - ``road_traffic``: traffic on it, thousands of vehicle-km per day
   (sum of TMJA x length);
-- ``road_dist``: distance from the cell centre to the nearest national road
-  or motorway (km).
+- ``road_dist``: mean distance from the cell's French land (Corine land
+  pixels, one every DIST_STEP x 100 m) to the nearest national road or
+  motorway (km).
 
-    python pipeline/build_roads.py
+    python pipeline/build_roads.py   # after build_grid.py
 
 Writes ``data/interim/roads_cell.parquet``.
 """
@@ -36,12 +37,14 @@ import requests
 import shapefile
 from scipy.spatial import cKDTree
 
+from build_landcover import land_points
 from common import INTERIM, ROADS_DIR, cell_index
 
 URL = ("https://static.data.gouv.fr/resources/trafic-moyen-journalier-annuel"
        "-sur-le-reseau-routier-national/20211222-170254/tmja2019-shp.zip")
 SHP = ROADS_DIR / "tmja2019" / "TMJA2019.shp"
 STEP = 100.  # m, the polylines are cut into pieces this long at most
+DIST_STEP = 5  # road_dist: land sampled every 5 Corine pixels (500 m)
 # Corsica: south-east of the mainland coast (lon 8.5-9.6, lat 41.3-43.1).
 CORSICA_LON, CORSICA_LAT = 8., 43.5
 
@@ -120,9 +123,11 @@ def main():
     roads = grid[["cell_id", "x", "y", "lon", "lat"]].join(
         per_cell, on="cell_id")
     roads[per_cell.columns] = roads[per_cell.columns].fillna(0.)
+    lx, ly, lcell = land_points(grid, DIST_STEP)
     dist, _ = cKDTree(p[["x", "y"]].to_numpy()).query(
-        roads[["x", "y"]].to_numpy())
-    roads["road_dist"] = dist / 1e3
+        np.column_stack([lx, ly]), workers=-1)
+    mean_dist = pd.Series(dist / 1e3).groupby(lcell).mean()
+    roads["road_dist"] = roads["cell_id"].map(mean_dist)
     features = ["road_km", "motorway_km", "road_traffic", "road_dist"]
     corsica = ((roads["lon"] > CORSICA_LON)
                & (roads["lat"] < CORSICA_LAT))

@@ -216,8 +216,7 @@ def usable_figure(grid, day, dates, events):
     # France: what the 250 m pixels are.
     ax = fig.add_subplot(gs[1, 0])
     land = pd.read_parquet(INTERIM / "landcover_cell.parquet")
-    land_px = land["land_share"].sum() * CELL_SIZE ** 2 / abs(
-        transform.a * transform.e)
+    land_px = land["area_km2"].sum() * 1e6 / abs(transform.a * transform.e)
     parts = [("Fuel pixels", len(pix), CATEGORICAL[0]),
              ("Mostly fuel, no class ≥ 75 %", len(mostly) - len(pix),
               STATUS[2][1]),

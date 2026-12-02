@@ -34,13 +34,13 @@ jobs:
         run: |
           benchopt run benchmark --config local_config.yml -d Simulated \
             --no-cache --no-plot --no-html --no-display
-      - name: Download firegrid.parquet (release data-v1)
+      - name: Download firegrid.parquet (release data-v2)
         # data/ is not in git: fetch the published table, check its hash.
         run: |
           mkdir -p data/processed
           curl -fsSL --retry 5 -o data/processed/firegrid.parquet \
-            https://github.com/${{ github.repository }}/releases/download/data-v1/firegrid.parquet
-          echo "b6f8b259487096d8ac407970b8a45fefcbe30bceaf893f191175c9f5596a9abc  data/processed/firegrid.parquet" \
+            https://github.com/${{ github.repository }}/releases/download/data-v2/firegrid.parquet
+          echo "a6a927a6998093ce1639afa60f830f94267dec8a09d8e0a56e5bfdeb4fd42270  data/processed/firegrid.parquet" \
             | sha256sum -c -
       - name: Build bundle + end-to-end ingestion + scoring (Real)
         run: |

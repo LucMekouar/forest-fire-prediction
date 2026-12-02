@@ -1,6 +1,6 @@
 # Working on the model
 
-The goal: **each day, rank the 977 cells of France by wildfire risk.** A
+The goal: **each day, rank the 949 cells of France by wildfire risk.** A
 model is scored on how many fires fall in its daily top 50 cells
 (`capture`), and on average precision (`ap`). See [DATA.md](DATA.md) for the
 columns.
@@ -18,13 +18,13 @@ pip install -r requirements.txt
 ### 2. Data
 
 The data is not in git. It is published as a GitHub Release:
-**[data-v1](https://github.com/charleliec/forest-fire-prediction/releases/tag/data-v1)**,
-one file `firegrid.parquet` (281 MB, all years 2015-2025). Download it into
+**[data-v2](https://github.com/charleliec/forest-fire-prediction/releases/tag/data-v2)**,
+one file `firegrid.parquet` (442 MB, all years 2015-2025). Download it into
 `data/processed/`:
 
 ```bash
 mkdir -p data/processed    # PowerShell: mkdir data/processed
-curl.exe -L -o data/processed/firegrid.parquet https://github.com/charleliec/forest-fire-prediction/releases/download/data-v1/firegrid.parquet
+curl.exe -L -o data/processed/firegrid.parquet https://github.com/charleliec/forest-fire-prediction/releases/download/data-v2/firegrid.parquet
 ```
 
 (`curl.exe` works in PowerShell, cmd and bash; in Windows PowerShell, plain
@@ -33,7 +33,7 @@ curl.exe -L -o data/processed/firegrid.parquet https://github.com/charleliec/for
 ```bash
 sha256sum data/processed/firegrid.parquet               # bash
 Get-FileHash data/processed/firegrid.parquet            # PowerShell
-# b6f8b259487096d8ac407970b8a45fefcbe30bceaf893f191175c9f5596a9abc
+# a6a927a6998093ce1639afa60f830f94267dec8a09d8e0a56e5bfdeb4fd42270
 ```
 
 Then build the splits:
@@ -48,11 +48,13 @@ This writes `benchmark/data/real/{train,public,private}.parquet` (train
 **The file holds the 2025 labels.** Never train or tune on 2025, and don't
 share the file outside the team.
 
-**New data versions** are new releases (`data-v2`, ...), listed on the
+**New data versions** are new releases (`data-v3`, ...), listed on the
 [Releases page](https://github.com/charleliec/forest-fire-prediction/releases).
-When one comes out, download it the same way (replace `data-v1` in the
-URL), then re-run `prepare` with `--force`. Write the data version in your
-PR next to your scores.
+When one comes out, download it the same way (replace `data-v2` in the
+URL), then re-run `prepare` with `--force` and delete
+`benchmark/__cache__/`: benchopt caches results without looking at the
+data, so it would otherwise report the old scores. Write the data version
+in your PR next to your scores.
 
 ## Where things are
 
@@ -196,7 +198,7 @@ columns:
   Don't tune on it.
 - `objective_ap_*`: secondary metric.
 
-The floor (`Dummy`) scores `capture` ≈ 0.051 (50 / 977).
+The floor (`Dummy`) scores `capture` ≈ 0.053 (50 / 949).
 
 For faster iteration, work in a notebook and import the metric directly:
 

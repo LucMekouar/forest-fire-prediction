@@ -38,8 +38,8 @@ Steps (each cached under ``data/interim/vegetation/``):
 
     python pipeline/build_vegetation.py
 
-Writes ``data/interim/fuel_cell.parquet`` (static: cell_id, the share of
-the cell covered by each class ``fuel_<class>``, fuel_px,
+Writes ``data/interim/fuel_cell.parquet`` (static: cell_id, the area in
+km² of each class ``fuel_<class>``, fuel_px,
 fuel_pure_share) and ``data/interim/vegetation_cell.parquet`` (cell_id,
 composite_start and the features of DYNAMIC). DATA.md describes every
 column.
@@ -64,8 +64,8 @@ from rasterio.features import rasterize
 from rasterio.transform import from_origin
 
 from build_forest import norm
-from common import (BDFORET_DIR, CELL_SIZE, CRS_L93, FIRST_YEAR, GEO_DIR,
-                    INTERIM, LAST_YEAR, NDVI_DIR, TEST_YEARS, cell_index)
+from common import (BDFORET_DIR, CRS_L93, FIRST_YEAR, GEO_DIR, INTERIM,
+                    LAST_YEAR, NDVI_DIR, TEST_YEARS, cell_index)
 
 RASTERS = NDVI_DIR / "rasters"
 WORK = INTERIM / "vegetation"
@@ -291,13 +291,13 @@ def fuel_map(grid):
     per_cell = top.groupby("cell_id")[["pure", "pure_n", "fuel_n"]].sum()
     per_cell["fuel_px"] = per_cell["pure"]
     per_cell["fuel_pure_share"] = per_cell["pure_n"] / per_cell["fuel_n"]
-    # Share of the whole cell covered by each class (all the 25 m squares,
-    # pure pixels or not, counted in the cell of their MODIS pixel).
+    # Area (km2) of each class in the cell (all the 25 m squares, pure
+    # pixels or not, counted in the cell of their MODIS pixel).
     c["cell_id"] = top["cell_id"].reindex(c["pix"]).to_numpy()
     c = c[c["cell_id"] >= 0]
     shares = (c.groupby(["cell_id", "cls"])["n"].sum().unstack(fill_value=0)
               .reindex(columns=range(1, len(CLASSES) + 1), fill_value=0)
-              * RES ** 2 / CELL_SIZE ** 2)
+              * RES ** 2 / 1e6)
     shares.columns = CLASS_COLUMNS
     static = (cells.join(shares, on="cell_id")
               .join(per_cell[["fuel_px", "fuel_pure_share"]], on="cell_id"))

@@ -2,8 +2,9 @@
 
 Each fire is located at the centroid of its commune (geo.api.gouv.fr, current
 communes plus merged ones that remain as delegated / associated communes),
-then assigned to the grid cell containing it, or to the nearest cell when the
-centroid falls outside the grid (small islands, coastline).
+then assigned to the grid cell containing it. A fire whose centroid falls
+outside the grid (cells with too little burnable land, see build_grid.py;
+small islands) is dropped: its land is in no cell.
 
 Writes ``data/interim/fires.parquet`` (one row per located fire, for EDA) and
 ``data/interim/fires_cell_day.parquet`` (n_fires and burned area per
@@ -66,13 +67,9 @@ def main():
     fires = fires.merge(grid[["ix", "iy", "cell_id"]], on=["ix", "iy"],
                         how="left")
     out = fires["cell_id"].isna()
-    if out.any():
-        gx, gy = grid["x"].to_numpy(), grid["y"].to_numpy()
-        fx, fy = fires.loc[out, "x"].to_numpy(), fires.loc[out, "y"].to_numpy()
-        d2 = (fx[:, None] - gx) ** 2 + (fy[:, None] - gy) ** 2
-        fires.loc[out, "cell_id"] = grid["cell_id"].to_numpy()[d2.argmin(1)]
-        print(f"{out.sum()} fires outside the grid -> nearest cell "
-              f"(max distance {np.sqrt(d2.min(1)).max() / 1000:.1f} km)")
+    print(f"dropping {out.sum()} fires ({out.mean():.2%}) outside the grid, "
+          f"{fires.loc[out, 'area_m2'].sum() / 1e4:.0f} ha burned")
+    fires = fires[~out].copy()
     fires["cell_id"] = fires["cell_id"].astype(int)
 
     INTERIM.mkdir(parents=True, exist_ok=True)

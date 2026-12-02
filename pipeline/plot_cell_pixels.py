@@ -24,7 +24,7 @@ with its cell with most fires among the cells with at least MIN_FUEL_PX fuel
 pixels (ties: most fuel pixels).
 
     python pipeline/plot_cell_pixels.py [--seed 0]
-        [--view 2024-08-05:803:landes-arcachon ...]
+        [--view 2024-08-05:803:landes-arcachon ...] [--dpi 120]
 
 Writes ``data/processed/cell_pixels_<place>_<day>.png`` (place: the name
 given in --view, else the commune nearest the cell centre); caches under
@@ -572,7 +572,7 @@ def slug(name):
                             for ch in norm(name)).split())
 
 
-def cell_view(day, cell, grid, pixels, src, place=None):
+def cell_view(day, cell, grid, pixels, src, place=None, dpi=120):
     global EXTENT, FIRES
     CACHE.mkdir(parents=True, exist_ok=True)
     dates = list(bv.composites())
@@ -659,7 +659,7 @@ def cell_view(day, cell, grid, pixels, src, place=None):
     cell_st = status.ravel()[win.local(pix[in_cell])]
     n_st = np.bincount(cell_st.astype(int), minlength=len(STATUS))
 
-    fig, axes = plt.subplots(4, 4, figsize=(22, 27.5), dpi=120,
+    fig, axes = plt.subplots(4, 4, figsize=(22, 27.5), dpi=dpi,
                              gridspec_kw={"wspace": .04, "hspace": .42})
     ax = list(axes.flat[:4]) + list(axes.flat[8:])
     over = axes.flat[4:8]
@@ -739,7 +739,7 @@ def cell_view(day, cell, grid, pixels, src, place=None):
           f"{dict(zip([s for s, _ in STATUS], n_st.tolist()))}", flush=True)
 
 
-def main(seed, views):
+def main(seed, views, dpi=120):
     grid = pd.read_parquet(INTERIM / "grid.parquet")
     pixels = pd.read_parquet(bv.WORK / "fuel_pixels.parquet")
     src = bv.modis_grid()
@@ -758,7 +758,7 @@ def main(seed, views):
         views = [(pd.Timestamp(v.split(":")[0]), int(v.split(":")[1]),
                   (v.split(":") + [None])[2]) for v in views]
     for day, cell, place in views:
-        cell_view(day, cell, grid, pixels, src, place)
+        cell_view(day, cell, grid, pixels, src, place, dpi)
 
 
 if __name__ == "__main__":
@@ -767,5 +767,7 @@ if __name__ == "__main__":
     p.add_argument("--view", action="append", default=[],
                    help="DAY:CELL[:PLACE], e.g. 2024-08-05:803:"
                    "landes-arcachon (repeatable)")
+    p.add_argument("--dpi", type=int, default=120,
+                   help="resolution of the PNG (plot_poster.py: 250)")
     a = p.parse_args()
-    main(a.seed, a.view)
+    main(a.seed, a.view, a.dpi)

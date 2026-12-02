@@ -4,22 +4,29 @@ Writes ``data/processed/firegrid.parquet``, one row per (cell_id, date) for
 every cell of the grid and every day of FIRST_YEAR..LAST_YEAR:
 
 - cell: ``cell_id``, ``x``, ``y`` (Lambert-93 centre, km), ``lon``, ``lat``;
+A cell is its French land: every feature reads French land only, and the
+land features are areas (km²).
+
 - roads (static, see build_roads.py): national network length, motorway
-  length and traffic in the cell, distance to the nearest national road;
-- population (static, see build_population.py): density, share of the
-  cell inhabited, share with scattered housing (INSEE 1 km grid);
-- land cover (static, see build_landcover.py): share of the cell in each
-  Corine Land Cover 2018 group (forest, maquis, crops, urban...);
-- forest type (static, see build_forest.py): share of the cell in each
-  BD Forêt v2 composition (broadleaf, conifer...) and dominant species;
-- fuel pixels (static, see build_vegetation.py): number of 250 m MODIS
-  pixels of the cell with one BD Forêt fuel class, and the share of the
-  cell's fuel area they hold;
+  length and traffic in the cell, mean distance from its land to the
+  nearest national road;
+- population (static, see build_population.py): inhabitants, density per
+  km² of land, area inhabited, area with scattered housing (INSEE 1 km
+  grid);
+- land cover (static, see build_landcover.py): land area, burnable area,
+  area of each Corine Land Cover 2018 group (forest, maquis, crops,
+  urban...);
+- forest type (static, see build_forest.py): area of each BD Forêt v2
+  composition (broadleaf, conifer...) and dominant species;
+- fuel (static, see build_vegetation.py): area of each BD Forêt fuel
+  class, number of 250 m MODIS pixels of the cell with one fuel class,
+  and the share of the cell's fuel area they hold;
 - calendar: ``date``, and school / public holidays of the day, the same
   for every cell (see build_calendar.py): share of France's inhabitants on
   school holiday, zones A / B / C on holiday, summer or shorter school
   holidays, public holiday, bridge day, long weekend;
-- weather of the day (SIM2, see build_weather.VARIABLES);
+- weather of the day (SIM2 averaged over the cell's land, see
+  build_weather.VARIABLES);
 - antecedent weather, from the days *before* the day only: rain sums over
   3 / 7 / 30 days, days since the last rain >= 1 mm, mean t_max / rh over
   7 days, swi of the previous day;

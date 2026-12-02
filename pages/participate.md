@@ -8,7 +8,7 @@ with the data analysis behind each choice.
 
 Every summer, French fire services pre-position crews, trucks and aircraft
 where they expect fires to start. Your model helps decide where: **every day,
-rank the 977 cells of 25 km × 25 km covering metropolitan France by their
+rank the 949 cells of 25 km × 25 km covering metropolitan France by their
 risk of a wildfire starting that day.**
 
 One row is a (cell, day). The label `fire` is 1 when at least one wildfire
@@ -16,29 +16,34 @@ alert was recorded in the cell that day in the French forest-fire database
 [BDIFF](https://bdiff.agriculture.gouv.fr/) (fires of 10 m² or more, overseas
 territories excluded), about 0.6% of the rows. The features are:
 
-- the cell: `cell_id`, its centre `x`, `y` (Lambert-93, km) and `lon`, `lat`;
+- the cell: `cell_id`, its centre `x`, `y` (Lambert-93, km) and `lon`, `lat`.
+  A cell is the French land of its square: fires are only recorded in
+  France, so no feature reads foreign land or the sea, and the land
+  features are areas in km² (a coastal cell has less land, and fewer
+  fires, than a full one);
 - the roads, static, from the 2019 annual average daily traffic on the
   national road network (DGITM): length of national roads (`road_km`) and
   of motorways (`motorway_km`) in the cell, the traffic on them
-  (`road_traffic`, thousands of vehicle-km per day), and the distance from
-  the cell centre to the nearest national road (`road_dist`, km). Missing in
+  (`road_traffic`, thousands of vehicle-km per day), and the mean distance
+  from the cell's land to the nearest national road (`road_dist`, km).
+  Missing in
   Corsica, whose roads are not in this source;
 - the population, static, from the INSEE 1 km population grid (Filosofi
-  2019): inhabitants per km² of the cell (`pop_density`; the cell area
-  includes the sea, so coastal cells read low), share of the cell's 1 km
-  squares that are inhabited (`inhabited_share`) and share with scattered
-  housing, 1 to 50 inhabitants (`sparse_share`, a proxy of the
-  wildland-urban interface);
-- the land cover, static, from Corine Land Cover 2018 (100 m): share of the
-  whole cell (sea included) that is inland, lakes and rivers included
-  (`land_share`), artificial
+  2019): inhabitants (`population`) and inhabitants per km² of land
+  (`pop_density`), area of the inhabited 1 km squares (`inhabited_km2`) and
+  of those with scattered housing, 1 to 50 inhabitants (`sparse_km2`, a
+  proxy of the wildland-urban interface);
+- the land cover, static, from Corine Land Cover 2018 (100 m), in km²:
+  land of the cell (`area_km2`), of which land that can burn
+  (`burnable_km2`), artificial
   (`lc_urban`), arable land (`lc_crops`), vineyards and orchards
   (`lc_vine_orchard`), pastures (`lc_pasture`), farmland mixed with natural
   vegetation (`lc_agri_natural`), forest (`lc_forest`), natural grassland
   (`lc_grassland`), moors and woodland-shrub (`lc_shrub`), maquis and
-  garrigue (`lc_maquis`), rocks and sparse vegetation (`lc_sparse`), wetlands
-  and water (`lc_water`);
-- the forest type, static, from the IGN BD Forêt v2: share of the cell in
+  garrigue (`lc_maquis`), rocks and sparse vegetation (`lc_sparse`),
+  wetlands (`lc_wetland`) and inland water (`lc_water`);
+- the forest type, static, from the IGN BD Forêt v2: area (km²) of the
+  cell in
   broadleaf, conifer and mixed forest (`forest_broadleaf`, `forest_conifer`,
   `forest_mixed`), in open forest (`forest_open`, 10-40 % canopy) and in
   heathland (`heath`), and by dominant species, one `sp_*` column per
@@ -51,7 +56,7 @@ territories excluded), about 0.6% of the rows. The features are:
   classes the vegetation features below are computed on;
 - the day: `date`;
 - the weather of the day, from the Météo-France SIM2 reanalysis averaged over
-  the cell: temperatures (`t_min`, `t_mean`, `t_max`), `rain`, `snow`,
+  the cell's land: temperatures (`t_min`, `t_mean`, `t_max`), `rain`, `snow`,
   `wind`, humidity (`rh`, `q`), radiation, evapotranspiration (`etp`,
   `evap`), soil wetness (`swi`, `wg_root`), `snow_depth`;
 - the weather of the previous days (never the day itself): rain over 3, 7
@@ -71,11 +76,11 @@ territories excluded), about 0.6% of the rows. The features are:
 ## The metric
 
 **Fires captured in the daily top 50** (higher is better): each day, the 50
-cells your model scores highest (about 5.1% of the territory) are the ones
+cells your model scores highest (about 5.3% of the territory) are the ones
 reinforced; the metric is the share of all fire (cell, day) rows of the test
 year that fall in their day's top 50. Only the ranking of the cells *within
 a day* matters. Ties are counted as broken at random: a constant prediction
-scores 50 / 977 ≈ 0.051.
+scores 50 / 949 ≈ 0.053.
 
 **Average precision** (higher is better) is shown as a second column: it
 ranks all the (cell, day) rows of the year together, so it also rewards

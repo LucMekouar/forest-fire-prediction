@@ -10,16 +10,17 @@ Uninhabited squares are absent.
 Each 1 km square goes to the 25 km cell containing its centre; the squares
 of the few cells dropped from the grid (coastline, border) are dropped too.
 
-Per cell:
-- ``pop_density``: inhabitants per km² of the cell (625 km², sea included,
-  so coastal cells read low);
-- ``inhabited_share``: share of the cell's 1 km squares with at least one
-  inhabitant;
-- ``sparse_share``: share of the cell's 1 km squares with 1 to 50
-  inhabitants, i.e. scattered housing, a proxy of the wildland-urban
+Per cell (the squares are French: the grid is French land only):
+- ``population``: inhabitants;
+- ``pop_density``: inhabitants per km² of French land of the cell
+  (``area_km2``, build_landcover.py);
+- ``inhabited_km2``: number of the cell's 1 km squares with at least one
+  inhabitant (km²);
+- ``sparse_km2``: number of the cell's 1 km squares with 1 to 50
+  inhabitants (km²), i.e. scattered housing, a proxy of the wildland-urban
   interface where most fires start.
 
-    python pipeline/build_population.py
+    python pipeline/build_population.py  # after build_landcover.py
 
 Writes ``data/interim/population_cell.parquet``.
 """
@@ -32,13 +33,12 @@ import pandas as pd
 import requests
 from pyproj import Transformer
 
-from common import CELL_SIZE, CRS_L93, INTERIM, POP_DIR, cell_index
+from common import CRS_L93, INTERIM, POP_DIR, cell_index
 
 URL = ("https://www.insee.fr/fr/statistiques/fichier/7655464/"
        "Filosofi2019_carreaux_1km_csv.zip")
 CSV = POP_DIR / "carreaux_1km_met.csv"
 SPARSE_MAX = 50  # inhabitants in a 1 km square
-SQUARES_PER_CELL = (CELL_SIZE // 1000) ** 2
 
 
 def download():
@@ -74,11 +74,15 @@ def main():
 
     per_cell = sq.groupby("cell_id").agg(
         pop=("ind", "sum"), n=("ind", "size"), n_sparse=("sparse", "sum"))
-    pop = grid[["cell_id"]].join(per_cell, on="cell_id").fillna(0.)
-    pop["pop_density"] = pop["pop"] / SQUARES_PER_CELL
-    pop["inhabited_share"] = pop["n"] / SQUARES_PER_CELL
-    pop["sparse_share"] = pop["n_sparse"] / SQUARES_PER_CELL
-    features = ["pop_density", "inhabited_share", "sparse_share"]
+    area = pd.read_parquet(INTERIM / "landcover_cell.parquet",
+                           columns=["cell_id", "area_km2"])
+    pop = (grid[["cell_id"]].join(per_cell, on="cell_id").fillna(0.)
+           .merge(area, on="cell_id"))
+    pop["population"] = pop["pop"]
+    pop["pop_density"] = pop["pop"] / pop["area_km2"]
+    pop["inhabited_km2"] = pop["n"]
+    pop["sparse_km2"] = pop["n_sparse"]
+    features = ["population", "pop_density", "inhabited_km2", "sparse_km2"]
     pop = pop[["cell_id", *features]].astype({f: "float32" for f in features})
 
     INTERIM.mkdir(parents=True, exist_ok=True)
