@@ -10,7 +10,9 @@ from ``meta["submission_dir"]``. Participants implement:
 - ``fit(self, model, X_train, y_train)`` (optional): train it. Defaults to
   ``model.fit(X_train, y_train)``. It runs on the platform.
 
-The trained model must expose ``model.predict(X) -> ndarray (n_samples,)``.
+The trained model must expose ``model.predict(X) -> ndarray (n_samples,)``,
+the log of the expected number of fires of each row (``y_train`` is the
+fire count).
 
 This contract is an example: design the one your challenge needs, as any
 benchopt solver works (https://benchopt.github.io/stable/user_guide/).

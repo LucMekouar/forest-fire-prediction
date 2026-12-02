@@ -1,13 +1,15 @@
 version: 2
 title: "Where will fires start today? Daily wildfire risk in France"
 description: >
-  Every day, rank the 25 km cells of metropolitan France by their risk of a
-  wildfire starting that day, so that firefighting resources can be
+  Every day, predict how many wildfires will start in each 25 km cell of
+  metropolitan France, so that firefighting resources can be
   pre-positioned. Data: the French forest-fire database BDIFF (2015-2025),
-  Météo-France SIM2 daily weather and MODIS MOD13Q1 NDVI. Score: the share of
-  fires that start in each day's 50 highest-risk cells. Submissions are code
-  (a benchopt solver) that trains on the platform. The public leaderboard
-  scores the year 2018; the final ranking uses the hidden year 2025.
+  Météo-France SIM2 daily weather and MODIS MOD13Q1 NDVI. Score: the Poisson
+  log-likelihood of the number of fires starting in each cell each day; also
+  shown, the share of fires that start in each day's 50 highest-risk cells.
+  Submissions are code (a benchopt solver) that trains on the platform. The
+  public leaderboard scores the year 2018; the final ranking uses the hidden
+  year 2025.
 image: logo.png
 registration_auto_approve: False
 
@@ -70,29 +72,40 @@ leaderboards:
   - title: Results
     key: main
     columns:
+      - title: Poisson log-likelihood (2018)
+        key: poisson_public
+        index: 0
+        sorting: desc
+        precision: 5
+      - title: Poisson log-likelihood (2025)
+        key: poisson_private
+        index: 1
+        sorting: desc
+        precision: 5
+        hidden: True
       - title: Fires captured, top 50 (2018)
         key: capture_public
-        index: 0
+        index: 2
         sorting: desc
       - title: Fires captured, top 50 (2025)
         key: capture_private
-        index: 1
+        index: 3
         sorting: desc
         hidden: True
       - title: Average precision (2018)
         key: ap_public
-        index: 2
+        index: 4
         sorting: desc
       - title: Average precision (2025)
         key: ap_private
-        index: 3
+        index: 5
         sorting: desc
         hidden: True
       - title: Train time (s)
         key: train_time
-        index: 4
+        index: 6
         sorting: asc
       - title: Duration (s)
         key: duration
-        index: 5
+        index: 7
         sorting: asc

@@ -122,7 +122,9 @@ class Dataset(BaseDataset):
         year = df["date"].dt.year
         train, public = year < 2018, year == 2018
         private = year == 2025
-        return dict(X=df[train], y=fire[train], X_public=df[public],
-                    y_public=fire[public], X_private=df[private],
+        n_fires = outcomes.pop("n_fires")
+        outcomes.insert(0, "fire", fire)
+        return dict(X=df[train], y=n_fires[train], X_public=df[public],
+                    y_public=n_fires[public], X_private=df[private],
                     outcomes=outcomes[train],
                     outcomes_public=outcomes[public])

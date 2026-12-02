@@ -8,13 +8,14 @@ with the data analysis behind each choice.
 
 Every summer, French fire services pre-position crews, trucks and aircraft
 where they expect fires to start. Your model helps decide where: **every day,
-rank the 949 cells of 25 km × 25 km covering metropolitan France by their
-risk of a wildfire starting that day.**
+predict how many wildfires will start in each of the 949 cells of 25 km × 25
+km covering metropolitan France.**
 
-One row is a (cell, day). The label `fire` is 1 when at least one wildfire
-alert was recorded in the cell that day in the French forest-fire database
+One row is a (cell, day). The label `n_fires` is the number of wildfire
+alerts recorded in the cell that day in the French forest-fire database
 [BDIFF](https://bdiff.agriculture.gouv.fr/) (fires of 10 m² or more, overseas
-territories excluded), about 0.6% of the rows. The features are:
+territories excluded). About 0.6% of the rows have at least one fire, and
+about 9% of these have more than one. The features are:
 
 - the cell: `cell_id`, its centre `x`, `y` (Lambert-93, km) and `lon`, `lat`.
   A cell is the French land of its square: fires are only recorded in
@@ -75,16 +76,27 @@ territories excluded), about 0.6% of the rows. The features are:
 
 ## The metric
 
-**Fires captured in the daily top 50** (higher is better): each day, the 50
-cells your model scores highest (about 5.3% of the territory) are the ones
-reinforced; the metric is the share of all fire (cell, day) rows of the test
-year that fall in their day's top 50. Only the ranking of the cells *within
-a day* matters. Ties are counted as broken at random: a constant prediction
-scores 50 / 949 ≈ 0.053.
+**Poisson log-likelihood** (higher is better, ranks the leaderboard): your
+model predicts η = log λ, the log of the expected number of fires λ of each
+(cell, day); the observed count y is scored as a Poisson draw of mean λ,
+averaged over the n rows of the test year:
 
-**Average precision** (higher is better) is shown as a second column: it
-ranks all the (cell, day) rows of the year together, so it also rewards
-telling quiet days from busy ones.
+    (1/n) Σ [ y η − exp(η) − log y! ]
+
+It is at most 0. It rewards calibrated counts, not only a good order: a
+model must tell a quiet cell from a busy one, and a quiet day from a busy
+one, by how much. Any real η is a valid prediction. The best constant
+prediction, the log of the mean count, scores about −0.0295 on 2018.
+
+Two more columns are shown, not used for the ranking:
+
+- **Fires captured in the daily top 50**: each day, the 50 cells your model
+  predicts highest (about 5.3% of the territory) are the ones reinforced;
+  the share of all fire (cell, day) rows of the test year that fall in their
+  day's top 50. Ties are counted as broken at random: a constant prediction
+  scores 50 / 949 ≈ 0.053.
+- **Average precision** of the fire (cell, day) rows, all the rows of the
+  year ranked together.
 
 ## The split
 
@@ -124,12 +136,14 @@ class Solver(CompetSolver):
 ```
 
 `X_train` is a pandas DataFrame with the columns above (`date` is a
-datetime), `y_train` the 0/1 `fire` label. Your trained model must expose
-`predict_proba(X)` (the second column is used as the risk score), or
-`predict(X) -> ndarray (n_samples,)` returning a risk score, for instance a
-predicted number of fires. The platform **trains your code** once, then
+datetime), `y_train` the fire count `n_fires`. Your trained model must
+expose `predict(X) -> ndarray (n_samples,)` returning the **log** of the
+expected number of fires of each row. sklearn's Poisson regressors
+(`PoissonRegressor`, `HistGradientBoostingRegressor(loss="poisson")`)
+predict the expected count itself: take its `np.log`. The platform **trains your code** once, then
 evaluates it, within the execution time limit. Copy
-`benchmark/solvers/hgb.py`, a working gradient-boosting baseline, to
+`benchmark/solvers/hgb.py`, a working gradient-boosting baseline (Poisson
+loss, log output), to
 `my_submission/submission.py`.
 
 Use only the columns you are given: the rows of the test years come
@@ -152,8 +166,8 @@ with the prepared `train.parquet`, `public.parquet` and `private.parquet`
 `-s my_submission/submission.py` runs your submission alone, and
 `-d Simulated` runs on a small synthetic dataset.
 
-The public scores you get locally (`objective_capture_public`,
-`objective_ap_public`) are the public columns of the leaderboard. The
+The public scores you get locally (`objective_poisson_public`,
+`objective_capture_public`, `objective_ap_public`) are the public columns of the leaderboard. The
 benchmark you run *is* the benchmark the server runs.
 
 To select models without overfitting the public year, cross-validate over
@@ -164,5 +178,6 @@ benchopt run benchmark --config local_config.yml \
     -o "wildfire-daily-risk[n_splits=5]" -r 5
 ```
 
-It adds `objective_capture_cv` and `objective_ap_cv`, averaged over the
+It adds `objective_poisson_cv`, `objective_capture_cv` and
+`objective_ap_cv`, averaged over the
 folds. This is optional and local only: the platform does not run it.

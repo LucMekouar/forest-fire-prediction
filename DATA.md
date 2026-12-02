@@ -20,11 +20,11 @@ Files live in `$BENCHOPT_DATA_HOME/real/` (default `benchmark/data/real/`).
 About 0.6% of rows have a fire.
 
 `train.parquet` and `public.parquet` hold every column below, in this
-order. `private.parquet` holds the same columns minus `fire`, `n_fires` and
-`area_m2`, which are hidden in `reference/private.csv` (`target`,
-`n_fires`, `area_m2`, `date`) for the scoring program. `get_data` (Real and
-Simulated) returns `fire` as `y` and the outcomes `n_fires`, `area_m2`
-apart from `X`, as `outcomes` / `outcomes_public` (split per fold with `y`
+order. `private.parquet` holds the same columns minus `n_fires`, `fire` and
+`area_m2`, which are hidden in `reference/private.csv` (`target` =
+`n_fires`, `fire`, `area_m2`, `date`) for the scoring program. `get_data`
+(Real and Simulated) returns `n_fires` as `y` and the outcomes `fire`,
+`area_m2` apart from `X`, as `outcomes` / `outcomes_public` (split per fold with `y`
 under local CV).
 
 **Static** columns are constant over the days of a cell. Words in *italics*
@@ -240,12 +240,12 @@ vegetation features rest on.
 
 | Column | Description |
 |---|---|
-| `fire` | Target: 1 if at least one wildfire alert started in the cell that day, else 0 |
-| `n_fires` | Number of wildfire alerts that started in the cell that day (`fire` = `n_fires` > 0) |
+| `n_fires` | Target: number of wildfire alerts that started in the cell that day |
+| `fire` | 1 if at least one wildfire alert started in the cell that day, else 0 (`n_fires` > 0) |
 | `area_m2` | Total burned area of those fires (m²), 0 when no fire |
 
-`n_fires` and `area_m2` are kept with the label so that the objective can
-move to them (fire count, area weighting...). They are outcomes of the
+`fire` and `area_m2` are kept with the label so that the objective can
+use them (area weighting...). They are outcomes of the
 fire, not known beforehand: **never features**.
 
 ## Details

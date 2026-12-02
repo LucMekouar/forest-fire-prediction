@@ -1,8 +1,10 @@
 # Working on the model
 
-The goal: **each day, rank the 949 cells of France by wildfire risk.** A
-model is scored on how many fires fall in its daily top 50 cells
-(`capture`), and on average precision (`ap`). See [DATA.md](DATA.md) for the
+The goal: **each day, predict the number of wildfires starting in each of
+the 949 cells of France.** A model is scored on the Poisson log-likelihood
+of the observed counts (`poisson`), and, as secondary metrics, on how many
+fire cell-days fall in its daily top 50 cells (`capture`) and on average
+precision (`ap`). See [DATA.md](DATA.md) for the
 columns.
 
 ## Setup
@@ -78,14 +80,14 @@ it needs.
 
 ### 2. The template
 
-The model is a plain Python class with two methods, `fit` and
-`predict_proba`. Both build the features with the same `features` method,
-then call the classifier: the chain is written out, step by step.
+The model is a plain Python class with two methods, `fit` and `predict`.
+Both build the features with the same `features` method, then call the
+regressor: the chain is written out, step by step.
 
 ```python
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.ensemble import HistGradientBoostingRegressor
 
 from benchmark_utils.base_solver import CompetSolver
 
@@ -93,20 +95,24 @@ from benchmark_utils.base_solver import CompetSolver
 class Model:
 
     def __init__(self):
-        self.clf = HistGradientBoostingClassifier(random_state=0)
+        # Poisson loss: the metric. Without l2_regularization, Poisson
+        # boosting diverges on this data (predictions up to 1e35).
+        self.reg = HistGradientBoostingRegressor(
+            loss="poisson", l2_regularization=10., random_state=0)
 
     def features(self, X):
-        """Raw X -> table the classifier sees. Same code at train and test."""
+        """Raw X -> table the regressor sees. Same code at train and test."""
         X = X.copy()
 
         # Calendar, from the row only. Then drop `date`: the
-        # classifier can't use a datetime column.
+        # regressor can't use a datetime column.
         doy = X["date"].dt.day_of_year.to_numpy()
         X["doy_sin"] = np.sin(2 * np.pi * doy / 365.25)
         X["doy_cos"] = np.cos(2 * np.pi * doy / 365.25)
         X = X.drop(columns="date")
 
-        # Per-cell fire rate, learned in `fit` (training labels only).
+        # Per-cell fire rate (mean fires per day), learned in `fit`
+        # (training labels only).
         X["cell_rate"] = X["cell_id"].map(self.cell_rate).fillna(self.base_rate)
         return X
 
@@ -114,12 +120,13 @@ class Model:
         # 1. Learn what the features need from the training data.
         self.cell_rate = y.groupby(X["cell_id"]).mean()
         self.base_rate = y.mean()
-        # 2. Build the features, then train the classifier on them.
-        self.clf.fit(self.features(X), y)
+        # 2. Build the features, then train the regressor on them.
+        self.reg.fit(self.features(X), y)
 
-    def predict_proba(self, X):
-        # Same features, then the trained classifier.
-        return self.clf.predict_proba(self.features(X))
+    def predict(self, X):
+        # Same features, then the trained regressor. It predicts the
+        # expected count: the metric wants its log.
+        return np.log(self.reg.predict(self.features(X)))
 
 
 class Solver(CompetSolver):
@@ -134,10 +141,11 @@ What happens on the platform (once, on all the training years):
 
 1. `Solver.get_model(meta)` creates a fresh, untrained `Model()`.
 2. `Model.fit(X_train, y_train)` learns the per-cell rates, builds the
-   features and trains the classifier.
-3. `Model.predict_proba(X)` is called on the public year and the private
-   year (and on the held-out years under local CV). Column 1 is the risk
-   score.
+   features and trains the regressor. `y_train` is `n_fires`, the fire
+   count of each (cell, day).
+3. `Model.predict(X)` is called on the public year and the private year
+   (and on the held-out years under local CV). It returns the log of the
+   expected number of fires of each row.
 
 Notes:
 
@@ -145,7 +153,7 @@ Notes:
   computed in `fit` and stored on `self`, as `cell_rate` is. `fit` only sees
   the training years (the training fold under CV), so it does not leak.
 - Sample weights, negative subsampling and torch training loops go in
-  `Model.fit` too. For example, `self.clf.fit(F, y, sample_weight=w)`.
+  `Model.fit` too. For example, `self.reg.fit(F, y, sample_weight=w)`.
 - `meta["submission_dir"]` is the folder of the file, for loading extra
   non-code files (weights, configs) in `get_model`.
 - When you run locally, benchopt prints a joblib `Unable to cache to disk`
@@ -159,9 +167,13 @@ Notes:
   included (datetime). At test time the model gets raw `X` only, so **all
   feature engineering lives inside the model**, never in a preprocessing
   step outside it.
-- **Output.** The trained model exposes `predict_proba(X)[:, 1]` or
-  `predict(X)`, one finite score per row (a NaN score fails the run). Any
-  monotone score works: `capture` only compares cells of the same day.
+- **Output.** The trained model exposes `predict(X)`, one finite value per
+  row: **η = log λ**, the log of the expected number of fires (a NaN or
+  infinite value fails the run). `poisson` scores the values themselves,
+  not only their order. sklearn's Poisson regressors predict λ: take its
+  `np.log`. A classifier's `predict_proba` is not a count; wrap it in a
+  `predict` if you use one (P(fire) underestimates the count on busy
+  cells).
 - **One file.** The platform loads it by path: helpers must be defined in
   it, sibling `.py` files can't be imported.
 - **Columns.** Only use columns that exist in your `train.parquet`. The
@@ -192,26 +204,28 @@ benchopt run benchmark --config local_config.yml -s Dummy -s HGB -s MyModel     
 Results open in the browser and are saved in `benchmark/outputs/`. Read the
 columns:
 
-- `objective_capture_cv` (CV run only): **the one to optimize.** 5-fold CV,
-  whole years held out, averaged over the folds.
-- `objective_capture_public`: the 2018 test year. A single year, so noisy.
+- `objective_poisson_cv` (CV run only): **the one to optimize.** Mean
+  Poisson log-likelihood per (cell, day), 5-fold CV, whole years held out,
+  averaged over the folds. At most 0, higher is better.
+- `objective_poisson_public`: the 2018 test year. A single year, so noisy.
   Don't tune on it.
-- `objective_ap_*`: secondary metric.
+- `objective_capture_*`, `objective_ap_*`: secondary metrics.
 
-The floor (`Dummy`) scores `capture` ≈ 0.053 (50 / 949).
+The floor (`Dummy`, the mean count everywhere) scores `poisson` ≈ -0.0295
+on 2018, and `capture` ≈ 0.053 (50 / 949).
 
 For faster iteration, work in a notebook and import the metric directly:
 
 ```python
 import sys; sys.path.insert(0, "benchmark")
 import pandas as pd
-from benchmark_utils.metric import capture, ap
+from benchmark_utils.metric import poisson, capture, ap
 
 train = pd.read_parquet("benchmark/data/real/train.parquet")
 # hold out a whole year, e.g. 2022
 val = train["date"].dt.year == 2022
 ...
-print(capture(y_val, scores, X_val["date"]))
+print(poisson(y_val, pred), capture(y_val, pred, X_val["date"]))
 ```
 
 ## Avoiding leakage
@@ -233,13 +247,16 @@ print(capture(y_val, scores, X_val["date"]))
 - Spatial context: weather of neighbouring cells, spatially smoothed risk.
 - Fire-weather indices built from the raw weather (e.g. dryness ×
   temperature × wind, a simplified Canadian FWI).
-- Imbalance (0.6% positives): class weights, negative subsampling of winter
-  days.
-- Ranking-aware objectives: `capture` only compares cells of the same day.
+- Imbalance (0.6% of rows have a fire): negative subsampling of winter
+  days speeds up training, but inflates the predicted counts. Correct
+  them: keeping a share s of the fire-free rows, add log(s) to the
+  predicted log λ (exact in the limit of rare fires).
+- Calibration: `poisson` scores the counts, so check that the mean of
+  exp(prediction) matches the mean count, overall and per month.
 
 ## Git
 
 - One branch per idea (`model/<name>`), small PRs to `main`.
 - Never commit data (`data/`, `benchmark/data/`, `outputs/` are ignored).
-- In the PR, paste the `capture_cv` / `capture_public` of your model next
+- In the PR, paste the `poisson_cv` / `poisson_public` of your model next
   to `HGB`.

@@ -2,11 +2,12 @@
 
 Task: every day, rank the 25 km cells of metropolitan France by their risk
 of a wildfire starting that day, to pre-position firefighting resources.
-One row is a (cell, day); the label ``fire`` says whether at least one fire
-alert was recorded there that day (BDIFF). Scored by the metrics of
-``benchmark_utils/metric.py`` on the model's scores:
-``model.predict_proba(X)[:, 1]``, or ``model.predict(X)`` for a model
-without ``predict_proba`` (a regressor of the fire count, for instance).
+One row is a (cell, day); the label ``n_fires`` is the number of fire
+alerts recorded there that day (BDIFF). The model predicts the log of the
+expected number of fires of each row, ``model.predict(X)``, scored by the
+metrics of
+``benchmark_utils/metric.py``: the Poisson log-likelihood of the counts
+first, then two ranking metrics.
 
 By default (``n_splits=0``, what the platform runs) the solver trains once
 on all the training years; ``evaluate_result`` scores it on the public test
@@ -32,15 +33,11 @@ from sklearn.model_selection import GroupKFold
 from benchmark_utils.metric import METRICS
 
 
-def predict_score(model, X):
-    if hasattr(model, "predict_proba"):
-        score = model.predict_proba(X)[:, 1]
-    else:
-        score = model.predict(X)
-    score = np.asarray(score, dtype="float64").ravel()
-    if score.shape != (len(X),):
-        raise ValueError(f"expected {len(X)} scores, got {score.shape}")
-    return score
+def predict_log_count(model, X):
+    pred = np.asarray(model.predict(X), dtype="float64").ravel()
+    if pred.shape != (len(X),):
+        raise ValueError(f"expected {len(X)} predictions, got {pred.shape}")
+    return pred
 
 
 class Objective(BaseObjective):
@@ -61,10 +58,9 @@ class Objective(BaseObjective):
 
     def set_data(self, X, y, X_public, y_public, X_private, outcomes,
                  outcomes_public):
-        # ``outcomes*``: fire count and burned area of each row (n_fires,
+        # ``outcomes*``: fire flag and burned area of each row (fire,
         # area_m2). Unused by the current metrics; kept (and split with y
-        # under CV) so that a new objective (count regression, area
-        # weighting) can use them.
+        # under CV) so that a new objective (area weighting) can use them.
         self.X, self.y, self.outcomes = X, y, outcomes
         self.X_public, self.y_public = X_public, y_public
         self.outcomes_public = outcomes_public
@@ -93,8 +89,8 @@ class Objective(BaseObjective):
         return dict(X_train=X_train, y_train=labels_train[target])
 
     def _scores(self, model, X, y, suffix):
-        s = predict_score(model, X)
-        return {f"{name}_{suffix}": metric(y, s, X["date"])
+        pred = predict_log_count(model, X)
+        return {f"{name}_{suffix}": metric(y, pred, X["date"])
                 for name, metric in METRICS.items()}
 
     def evaluate_result(self, model):
@@ -105,10 +101,12 @@ class Objective(BaseObjective):
             **result,
             **self._scores(model, self.X_public, self.y_public, "public"),
             # Scored by the scoring program against the hidden labels.
-            "private_pred": predict_score(model, self.X_private),
+            "private_pred": predict_log_count(model, self.X_private),
         }
 
     def get_one_result(self):
         # A trained trivial model, to validate the metric in ``benchopt test``.
-        from sklearn.dummy import DummyClassifier
-        return dict(model=DummyClassifier().fit(self.X, self.y))
+        from sklearn.dummy import DummyRegressor
+        log_mean = np.log(self.y.mean())
+        return dict(model=DummyRegressor(
+            strategy="constant", constant=log_mean).fit(self.X, self.y))

@@ -3,7 +3,7 @@
     benchopt prepare benchmark -d Real
 
 One row per (25 km cell, day) over metropolitan France, 2015-2025; label
-``fire``: at least one wildfire alert in the cell that day (BDIFF). The
+``n_fires``: the number of wildfire alerts in the cell that day (BDIFF). The
 features are the cell position, the national road network and its traffic
 in the cell (DGITM, static), its population (INSEE 1 km grid, static), its
 land cover (Corine Land Cover 2018) and forest types (IGN BD Forêt v2,
@@ -20,9 +20,9 @@ each row, needed by the metric) go to ``get_data_path("reference")``, which
 the bundle ships in the phase ``reference_data``, read only by the scoring
 program.
 
-Every split carries the fire outcomes ``n_fires`` and ``area_m2`` next to
-the label, so that the objective can switch to them (count regression,
-area-weighted metric...): in ``train.parquet`` / ``public.parquet``, and in
+Every split carries the fire outcomes ``fire`` (``n_fires`` > 0) and
+``area_m2`` next to the label, so that the objective can switch to them
+(area-weighted metric...): in ``train.parquet`` / ``public.parquet``, and in
 the hidden ``reference/private.csv`` for the private year. ``get_data``
 returns them apart (``outcomes``, ``outcomes_public``), never in ``X``.
 
@@ -40,10 +40,10 @@ from benchopt import BaseDataset
 from benchopt.config import get_data_path
 
 PUBLIC_YEAR, PRIVATE_YEAR = 2018, 2025
-TARGET = "fire"
+TARGET = "n_fires"
 # Outcomes of the fire, not available before it: kept next to the label in
 # every split, never features.
-OUTCOMES = ["n_fires", "area_m2"]
+OUTCOMES = ["fire", "area_m2"]
 
 
 def source_path():
